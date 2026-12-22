@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AI Agent
+Comment=Open your coding agent in a terminal
+Exec=com.oculusdesktop.terminal -e oculus-agent
+Icon=oculus-agent-symbolic
+TryExec=oculus-agent
+Terminal=false
+Categories=Development;
+Keywords=ai;agent;claude;codex;opencode;

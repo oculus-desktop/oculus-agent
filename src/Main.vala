@@ -1,0 +1,137 @@
+using OculusAgent;
+
+static string? opt_agent = null;
+static bool opt_auto = false;
+static bool opt_no_snapshot = false;
+static bool opt_local = false;
+static bool opt_list = false;
+[CCode (array_length = false, array_null_terminated = true)]
+static string[]? opt_rest = null;
+
+const OptionEntry[] OPTIONS = {
+    { "agent", 'a', 0, OptionArg.STRING, ref opt_agent, "The agent to run (claude, codex, opencode); default from settings", "ID" },
+    { "auto", 0, 0, OptionArg.NONE, ref opt_auto, "Run without asking for approval, after taking a snapshot", null },
+    { "no-snapshot", 0, 0, OptionArg.NONE, ref opt_no_snapshot, "With --auto, skip the snapshot (nothing to go back to)", null },
+    { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
+    { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents and whether they are installed", null },
+    { "", 0, 0, OptionArg.STRING_ARRAY, ref opt_rest, null, "[-- AGENT ARGUMENTS]" },
+    { null }
+};
+
+GLib.Settings? open_settings () {
+    var source = SettingsSchemaSource.get_default ();
+    if (source == null || source.lookup ("com.oculusdesktop.agent", true) == null) return null;
+    return new GLib.Settings ("com.oculusdesktop.agent");
+}
+
+int main (string[] args) {
+    var ctx = new OptionContext ("- run a coding agent");
+    ctx.add_main_entries (OPTIONS, null);
+    try {
+        ctx.parse (ref args);
+    } catch (Error e) {
+        stderr.printf ("%s\n", e.message);
+        return 2;
+    }
+
+    if (opt_list) {
+        foreach (var a in Agent.all ()) {
+            var found = a.find ();
+            print ("%s\t%s\t%s\n", a.id, a.name, found ?? "not installed");
+        }
+        return 0;
+    }
+
+    var settings = open_settings ();
+    var id = opt_agent ?? (settings != null ? settings.get_string ("default-agent") : "claude");
+    var agent = Agent.lookup (id);
+    if (agent == null) {
+        stderr.printf ("Unknown agent '%s'. Known: claude, codex, opencode.\n", id);
+        return 2;
+    }
+    var binary = agent.find ();
+    if (binary == null) {
+        stderr.printf ("%s is not installed. %s\n", agent.name, agent.install_hint);
+        return 127;
+    }
+
+    var argv = new GenericArray<string> ();
+    argv.add (binary);
+    string? snapshot = null;
+    if (opt_auto) {
+        if (agent.auto_flag == null) {
+            stderr.printf ("%s has no run-without-asking mode to turn on from here.\n", agent.name);
+            return 2;
+        }
+        var want_snapshot = !opt_no_snapshot && (settings == null || settings.get_boolean ("snapshot-before-auto"));
+        if (want_snapshot) {
+            try {
+                snapshot = Snapshot.take ("Before a %s session".printf (agent.name));
+                stderr.printf ("Took snapshot %s. If the session goes wrong, restore from it in Strata.\n", snapshot);
+            } catch (Error e) {
+                stderr.printf ("Could not take a snapshot, so %s was not started without asking: %s\n", agent.name, e.message);
+                stderr.printf ("Run it without --auto, or pass --no-snapshot to go ahead with nothing to go back to.\n");
+                return 1;
+            }
+        }
+        argv.add (agent.auto_flag);
+    }
+    if (opt_rest != null) {
+        foreach (var r in opt_rest) argv.add (r);
+    }
+
+    var launcher = new SubprocessLauncher (SubprocessFlags.NONE);
+    Bridge? bridge = null;
+    if (opt_local || (settings != null && settings.get_boolean ("use-local-models"))) {
+        var sock = Path.build_filename (Environment.get_variable ("XDG_RUNTIME_DIR") ?? "", "oculus-models", "api.sock");
+        if (!FileUtils.test (sock, FileTest.EXISTS)) {
+            // Starting the service creates the socket
+            try {
+                Bus.get_sync (BusType.SESSION).call_sync ("com.oculusdesktop.Models1", "/com/oculusdesktop/Models1",
+                    "com.oculusdesktop.Models1", "ListInstalled", null, null, DBusCallFlags.NONE, 10000);
+            } catch (Error e) {
+                stderr.printf ("The model service did not start: %s\n", e.message);
+                return 1;
+            }
+        }
+        try {
+            bridge = new Bridge (sock);
+            launcher.setenv ("OPENAI_BASE_URL", "http://127.0.0.1:%u/v1".printf (bridge.port), true);
+            launcher.setenv ("OPENAI_API_KEY", "local", true);
+        } catch (Error e) {
+            stderr.printf ("Could not reach the local models: %s\n", e.message);
+            return 1;
+        }
+    }
+
+    Subprocess child;
+    try {
+        string[] command = {};
+        foreach (var part in argv.data) command += part;
+        child = launcher.spawnv (command);
+    } catch (Error e) {
+        stderr.printf ("Could not start %s: %s\n", agent.name, e.message);
+        return 127;
+    }
+    var session = new Session (agent, child.get_identifier (), opt_auto, snapshot, Environment.get_current_dir ());
+
+    var loop = new MainLoop ();
+    int status = 0;
+    child.wait_async.begin (null, (obj, res) => {
+        try {
+            child.wait_async.end (res);
+            status = child.get_if_exited () ? child.get_exit_status () : 128 + child.get_term_sig ();
+        } catch (Error e) {
+            status = 1;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+
+    session.end ();
+    if (bridge != null) bridge.stop ();
+    if (snapshot != null) {
+        stderr.printf ("This session ran without asking. To undo it, restore from snapshot %s in Strata.\n", snapshot);
+    }
+    return status;
+}

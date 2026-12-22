@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="com.oculusdesktop.agent" path="/com/oculusdesktop/agent/">
+    <key name="default-agent" type="s">
+      <default>"claude"</default>
+      <summary>The coding agent that opens with the agent shortcut</summary>
+      <description>One of claude, codex or opencode.</description>
+    </key>
+    <key name="snapshot-before-auto" type="b">
+      <default>true</default>
+      <summary>Take a snapshot of the home folder before an agent runs without asking</summary>
+      <description>Strata takes it, so the whole session can be undone. Turning this off lets an agent run without asking with nothing to go back to.</description>
+    </key>
+    <key name="use-local-models" type="b">
+      <default>false</default>
+      <summary>Point agents at the models on this computer</summary>
+      <description>Sets OPENAI_BASE_URL for the session to a private bridge to the local model service.</description>
+    </key>
+  </schema>
+</schemalist>

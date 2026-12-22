@@ -1,0 +1,96 @@
+#!/bin/bash
+# Runs the launcher against a fake Strata, a fake model socket and a fake agent. usage: run-test.sh OCULUS_AGENT_BINARY
+bin=$1
+for tool in python3 curl gdbus; do command -v $tool >/dev/null || { echo "$tool not installed"; exit 77; }; done
+python3 -c 'import gi; gi.require_version("Gio","2.0")' 2>/dev/null || { echo "python gi missing"; exit 77; }
+if [ -z "$AGENT_TEST_INSIDE" ]; then
+    export AGENT_TEST_INSIDE=1
+    exec dbus-run-session -- "$0" "$@"
+fi
+work=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf $work' EXIT
+export XDG_RUNTIME_DIR=$work/run; mkdir -p $XDG_RUNTIME_DIR/oculus-models; chmod 700 $XDG_RUNTIME_DIR
+export GSETTINGS_BACKEND=memory
+fail() { echo "FAIL: $1"; exit 1; }
+
+# Fake Strata: records the comment it is asked to snapshot with
+cat > $work/strata.py <<PY
+import sys
+from gi.repository import Gio, GLib
+XML = '<node><interface name="com.oculusdesktop.Strata"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
+def call(conn, sender, path, iface, method, params, inv):
+    if "$work/strata-fails":
+        pass
+    import os
+    if os.path.exists("$work/strata-fails"):
+        inv.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Not authorized"); return
+    open("$work/strata.log", "a").write(params.unpack()[0] + "\n")
+    inv.return_value(GLib.Variant("(s)", ("snap-1",)))
+def acquired(conn, name):
+    conn.register_object("/com/oculusdesktop/Strata", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
+Gio.bus_own_name(Gio.BusType.SESSION, "test.Strata", Gio.BusNameOwnerFlags.NONE, acquired, None, None)
+GLib.MainLoop().run()
+PY
+python3 $work/strata.py & sleep 0.5
+export OCULUS_AGENT_STRATA_NAME=test.Strata
+
+# Fake model service socket: answers any request with a fixed body
+cat > $work/models.py <<PY
+import socketserver, os
+class H(socketserver.StreamRequestHandler):
+    def handle(self):
+        while self.rfile.readline().strip(): pass
+        body = b'{"data":[{"id":"fake"}]}'
+        self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
+socketserver.UnixStreamServer("$XDG_RUNTIME_DIR/oculus-models/api.sock", H).serve_forever()
+PY
+python3 $work/models.py & sleep 0.5
+
+# Fake agent: prints its arguments and environment, and looks for its session record
+cat > $work/fakeagent <<'AGENT'
+#!/bin/bash
+echo "ARGS:$*"
+echo "BASE:$OPENAI_BASE_URL"
+ls "$XDG_RUNTIME_DIR/oculus-agent" | sed 's/^/SESSION:/'
+[ -n "$OPENAI_BASE_URL" ] && echo "MODELS:$(curl -s --max-time 5 $OPENAI_BASE_URL/models)"
+exit ${FAKE_EXIT:-0}
+AGENT
+chmod +x $work/fakeagent
+export OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent
+
+# Plain run: the default agent, no snapshot, no local endpoint, and the session record is gone afterwards
+out=$($bin -- hello 2>&1) || fail "plain run failed: $out"
+echo "$out" | grep -q "ARGS:hello" || fail "arguments not passed: $out"
+echo "$out" | grep -q "BASE:$" || fail "endpoint set without --local: $out"
+echo "$out" | grep -q "SESSION:.*json" || fail "no session record while running: $out"
+[ -z "$(ls $XDG_RUNTIME_DIR/oculus-agent)" ] || fail "session record left behind"
+[ ! -f $work/strata.log ] || fail "snapshot taken without --auto"
+
+# --auto takes the snapshot first and adds the agent's flag
+out=$($bin --auto 2>&1) || fail "auto run failed: $out"
+echo "$out" | grep -q "ARGS:--dangerously-skip-permissions" || fail "auto flag missing: $out"
+grep -q "Before a Claude Code session" $work/strata.log || fail "no snapshot comment: $(cat $work/strata.log)"
+echo "$out" | grep -q "restore from snapshot snap-1" || fail "no undo hint: $out"
+
+# If the snapshot fails, the agent is not started without asking
+touch $work/strata-fails
+out=$($bin --auto 2>&1) && fail "agent started although the snapshot failed: $out"
+echo "$out" | grep -q "ARGS:" && fail "agent ran: $out"
+echo "$out" | grep -q "no-snapshot" || fail "no way forward offered: $out"
+out=$($bin --auto --no-snapshot 2>&1) || fail "--no-snapshot run failed: $out"
+echo "$out" | grep -q "ARGS:--dangerously-skip-permissions" || fail "no-snapshot auto run did not start: $out"
+rm $work/strata-fails
+
+# An agent with no run-without-asking mode refuses --auto
+out=$($bin --agent opencode --auto 2>&1) && fail "opencode accepted --auto"
+echo "$out" | grep -q "no run-without-asking" || fail "wrong refusal: $out"
+
+# Local models: the agent gets a loopback address that reaches the model socket
+out=$($bin --local 2>&1) || fail "local run failed: $out"
+echo "$out" | grep -Eq "BASE:http://127.0.0.1:[0-9]+/v1" || fail "no local endpoint: $out"
+echo "$out" | grep -q '"id":"fake"' || fail "bridge did not reach the model socket: $out"
+
+# The exit status passes through; unknown and missing agents say so
+FAKE_EXIT=3 $bin >/dev/null 2>&1; [ $? = 3 ] || fail "exit status not passed on"
+$bin --agent nope >/dev/null 2>&1; [ $? = 2 ] || fail "unknown agent accepted"
+OCULUS_AGENT_CODEX_BINARY= PATH=/nonexistent $bin --agent codex 2>&1 | grep -q "not installed" || fail "missing agent not reported"
+echo OK
