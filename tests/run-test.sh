@@ -93,4 +93,19 @@ echo "$out" | grep -q '"id":"fake"' || fail "bridge did not reach the model sock
 FAKE_EXIT=3 $bin >/dev/null 2>&1; [ $? = 3 ] || fail "exit status not passed on"
 $bin --agent nope >/dev/null 2>&1; [ $? = 2 ] || fail "unknown agent accepted"
 OCULUS_AGENT_CODEX_BINARY= PATH=/nonexistent $bin --agent codex 2>&1 | grep -q "not installed" || fail "missing agent not reported"
+# Cabinet links: only a folder directly inside the Cabinet directory is accepted, and the agent starts there with a snapshot
+export OCULUS_AGENT_CABINET_DIR=$work/Cabinet; mkdir -p $work/Cabinet/pong $work/outside; ln -s $work/outside $work/Cabinet/sneaky
+rm -f $work/strata.log
+out=$($bin --url "oculus-agent://cabinet?dir=$work/Cabinet/pong" 2>&1) || fail "cabinet link failed: $out"
+echo "$out" | grep -q "ARGS:--dangerously-skip-permissions Read GAME.md" || fail "cabinet run not automatic with a first message: $out"
+grep -q "Before a Claude Code session" $work/strata.log || fail "cabinet run took no snapshot"
+out=$($bin --agent opencode --url "oculus-agent://cabinet?dir=$work/Cabinet/pong" 2>&1) || fail "opencode cabinet link failed: $out"
+echo "$out" | grep -q "ARGS:--prompt Read GAME.md" || fail "opencode first message wrong: $out"
+for bad in "$work/outside" "$work/Cabinet" "$work/Cabinet/sneaky" "$work/Cabinet/pong/../../outside" "$work/Cabinet/nothing" "relative"; do
+    out=$($bin --url "oculus-agent://cabinet?dir=$bad" 2>&1) && fail "accepted $bad: $out"
+    echo "$out" | grep -q "ARGS:" && fail "agent ran for $bad"
+done
+$bin --url "http://cabinet?dir=$work/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another scheme"
+$bin --url "oculus-agent://evil?dir=$work/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another host"
+
 echo OK

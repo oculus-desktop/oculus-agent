@@ -5,6 +5,7 @@ static bool opt_auto = false;
 static bool opt_no_snapshot = false;
 static bool opt_local = false;
 static bool opt_list = false;
+static string? opt_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
 
@@ -13,6 +14,7 @@ const OptionEntry[] OPTIONS = {
     { "auto", 0, 0, OptionArg.NONE, ref opt_auto, "Run without asking for approval, after taking a snapshot", null },
     { "no-snapshot", 0, 0, OptionArg.NONE, ref opt_no_snapshot, "With --auto, skip the snapshot (nothing to go back to)", null },
     { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
+    { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app (oculus-agent://cabinet?dir=...); only ~/Cabinet folders are accepted", "URL" },
     { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents and whether they are installed", null },
     { "", 0, 0, OptionArg.STRING_ARRAY, ref opt_rest, null, "[-- AGENT ARGUMENTS]" },
     { null }
@@ -55,6 +57,23 @@ int main (string[] args) {
         return 127;
     }
 
+    string? first_prompt = null;
+    if (opt_url != null) {
+        // From the Cabinet app, which cannot start programs itself. It names a game's folder; the agent works only there,
+        // and always after a snapshot when it can run without asking.
+        string? dir = Cabinet.folder_from_url (opt_url);
+        if (dir == null) {
+            stderr.printf ("Not a request this launcher accepts: %s\n", opt_url);
+            return 2;
+        }
+        if (Environment.set_current_dir (dir) != 0) {
+            stderr.printf ("Could not open %s\n", dir);
+            return 1;
+        }
+        first_prompt = "Read GAME.md in this folder and build the game it describes, following its rules. Work only in this folder.";
+        opt_auto = agent.auto_flag != null;
+    }
+
     var argv = new GenericArray<string> ();
     argv.add (binary);
     string? snapshot = null;
@@ -75,6 +94,10 @@ int main (string[] args) {
             }
         }
         argv.add (agent.auto_flag);
+    }
+    if (first_prompt != null) {
+        if (agent.prompt_flag != null) argv.add (agent.prompt_flag);
+        argv.add (first_prompt);
     }
     if (opt_rest != null) {
         foreach (var r in opt_rest) argv.add (r);

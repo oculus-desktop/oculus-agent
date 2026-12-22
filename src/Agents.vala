@@ -8,6 +8,8 @@ public class Agent : Object {
     // The flag that makes it run without asking, or null when it has none
     public string? auto_flag;
     public string install_hint;
+    // How a first message is given: a flag, or null for a plain argument
+    public string? prompt_flag = null;
 
     public Agent (string id, string name, string binary, string? auto_flag, string install_hint) {
         this.id = id;
@@ -36,7 +38,7 @@ public class Agent : Object {
             new Agent ("codex", "Codex", "codex", "--full-auto",
                        "Install it with: npm install -g @openai/codex"),
             new Agent ("opencode", "OpenCode", "opencode", null,
-                       "Install it from https://opencode.ai")
+                       "Install it from https://opencode.ai") { prompt_flag = "--prompt" }
         };
     }
 }
