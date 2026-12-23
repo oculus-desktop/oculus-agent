@@ -5,6 +5,8 @@ static bool opt_auto = false;
 static bool opt_no_snapshot = false;
 static bool opt_local = false;
 static bool opt_list = false;
+static bool opt_undo = false;
+static bool opt_undo_home = false;
 static string? opt_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
@@ -15,6 +17,8 @@ const OptionEntry[] OPTIONS = {
     { "no-snapshot", 0, 0, OptionArg.NONE, ref opt_no_snapshot, "With --auto, skip the snapshot (nothing to go back to)", null },
     { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
     { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app (oculus-agent://cabinet?dir=...); only ~/Cabinet folders are accepted", "URL" },
+    { "undo", 0, 0, OptionArg.NONE, ref opt_undo, "Put back the folder the last session that ran without asking worked in, as it was before (Strata keeps what is there now)", null },
+    { "undo-home", 0, 0, OptionArg.NONE, ref opt_undo_home, "With --undo, put back the whole home folder, not only that session's folder", null },
     { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents and whether they are installed", null },
     { "", 0, 0, OptionArg.STRING_ARRAY, ref opt_rest, null, "[-- AGENT ARGUMENTS]" },
     { null }
@@ -34,6 +38,24 @@ int main (string[] args) {
     } catch (Error e) {
         stderr.printf ("%s\n", e.message);
         return 2;
+    }
+
+    if (opt_undo) {
+        string snap, dir;
+        if (!Snapshot.recall (out snap, out dir)) {
+            stderr.printf ("No session that ran without asking has been recorded.\n");
+            return 1;
+        }
+        var target = opt_undo_home ? Environment.get_home_dir () : dir;
+        try {
+            var kept = Snapshot.restore (snap, target);
+            print ("Put %s back as it was in snapshot %s.\n", target, snap);
+            if (kept != "") print ("What was there before is kept as %s.\n", kept);
+        } catch (Error e) {
+            stderr.printf ("Could not restore %s: %s\n", target, e.message);
+            return 1;
+        }
+        return 0;
     }
 
     if (opt_list) {
@@ -136,7 +158,8 @@ int main (string[] args) {
         stderr.printf ("Could not start %s: %s\n", agent.name, e.message);
         return 127;
     }
-    var session = new Session (agent, child.get_identifier (), opt_auto, snapshot, Environment.get_current_dir ());
+    var session_dir = Environment.get_current_dir ();
+    var session = new Session (agent, child.get_identifier (), opt_auto, snapshot, session_dir);
 
     var loop = new MainLoop ();
     int status = 0;
@@ -154,7 +177,8 @@ int main (string[] args) {
     session.end ();
     if (bridge != null) bridge.stop ();
     if (snapshot != null) {
-        stderr.printf ("This session ran without asking. To undo it, restore from snapshot %s in Strata.\n", snapshot);
+        Snapshot.remember (snapshot, session_dir);
+        stderr.printf ("This session ran without asking. To undo it: oculus-agent --undo (add --undo-home for the whole home folder), or restore from snapshot %s in Strata.\n", snapshot);
     }
     return status;
 }

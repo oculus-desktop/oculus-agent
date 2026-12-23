@@ -16,13 +16,16 @@ fail() { echo "FAIL: $1"; exit 1; }
 cat > $work/strata.py <<PY
 import sys
 from gi.repository import Gio, GLib
-XML = '<node><interface name="com.oculusdesktop.Strata"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
+XML = '<node><interface name="com.oculusdesktop.Strata"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="Restore"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
 def call(conn, sender, path, iface, method, params, inv):
     if "$work/strata-fails":
         pass
     import os
     if os.path.exists("$work/strata-fails"):
         inv.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Not authorized"); return
+    if method == "Restore":
+        open("$work/restore.log", "a").write(" ".join(params.unpack()) + "\n")
+        inv.return_value(GLib.Variant("(s)", ("old.before-restore",))); return
     open("$work/strata.log", "a").write(params.unpack()[0] + "\n")
     inv.return_value(GLib.Variant("(s)", ("snap-1",)))
 def acquired(conn, name):
@@ -69,7 +72,17 @@ echo "$out" | grep -q "SESSION:.*json" || fail "no session record while running:
 out=$($bin --auto 2>&1) || fail "auto run failed: $out"
 echo "$out" | grep -q "ARGS:--dangerously-skip-permissions" || fail "auto flag missing: $out"
 grep -q "Before a Claude Code session" $work/strata.log || fail "no snapshot comment: $(cat $work/strata.log)"
-echo "$out" | grep -q "restore from snapshot snap-1" || fail "no undo hint: $out"
+echo "$out" | grep -q "oculus-agent --undo" || fail "no undo hint: $out"
+
+# --undo puts back the folder the session ran in, from its snapshot; --undo-home the whole home folder
+export XDG_STATE_HOME=$work/state HOME=$work/home; mkdir -p $work/home $work/proj
+( cd $work/proj && $bin --auto >/dev/null 2>&1 )
+out=$($bin --undo 2>&1) || fail "undo failed: $out"
+grep -q "^snap-1 $work/proj\$" $work/restore.log || fail "wrong restore: $(cat $work/restore.log)"
+echo "$out" | grep -q "old.before-restore" || fail "kept name not reported: $out"
+$bin --undo --undo-home >/dev/null 2>&1 || fail "undo-home failed"
+grep -q "^snap-1 $work/home\$" $work/restore.log || fail "home not restored: $(cat $work/restore.log)"
+rm -rf $work/state; $bin --undo >/dev/null 2>&1 && fail "undo with nothing recorded succeeded"
 
 # If the snapshot fails, the agent is not started without asking
 touch $work/strata-fails
