@@ -1,7 +1,7 @@
 # oculus-agent
 
 Opens the user's coding agent (Claude Code, Codex or OpenCode) with the safety Oculus Desktop adds. Part of
-ADR 0039. Written in Vala.
+ADR 0041. Written in Vala.
 
     oculus-agent [--agent ID] [--auto] [--no-snapshot] [--local] [-- AGENT ARGS]
     oculus-agent --list
