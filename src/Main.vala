@@ -30,7 +30,7 @@ GLib.Settings? open_settings () {
     return new GLib.Settings ("com.oculusdesktop.agent");
 }
 
-// The global per-user AI switch (Settings, AI). A missing schema counts as on; OCULUS_AGENT_AI_ENABLED=0/1 overrides it for tests.
+// The global per-user AI switch (AI Settings). A missing schema counts as on; OCULUS_AGENT_AI_ENABLED=0/1 overrides it for tests.
 bool ai_enabled () {
     var override = Environment.get_variable ("OCULUS_AGENT_AI_ENABLED");
     if (override != null) return override != "0";
