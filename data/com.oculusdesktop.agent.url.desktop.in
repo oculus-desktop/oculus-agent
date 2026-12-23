@@ -7,3 +7,4 @@ TryExec=oculus-agent
 NoDisplay=true
 Terminal=false
 MimeType=x-scheme-handler/oculus-agent;
+X-Oculus-RequiresAI=true

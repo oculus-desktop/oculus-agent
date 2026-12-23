@@ -30,6 +30,15 @@ GLib.Settings? open_settings () {
     return new GLib.Settings ("com.oculusdesktop.agent");
 }
 
+// The global per-user AI switch (Settings, AI). A missing schema counts as on; OCULUS_AGENT_AI_ENABLED=0/1 overrides it for tests.
+bool ai_enabled () {
+    var override = Environment.get_variable ("OCULUS_AGENT_AI_ENABLED");
+    if (override != null) return override != "0";
+    var source = SettingsSchemaSource.get_default ();
+    if (source == null || source.lookup ("com.oculusdesktop.ai", true) == null) return true;
+    return new GLib.Settings ("com.oculusdesktop.ai").get_boolean ("enabled");
+}
+
 int main (string[] args) {
     var ctx = new OptionContext ("- run a coding agent");
     ctx.add_main_entries (OPTIONS, null);
@@ -38,6 +47,11 @@ int main (string[] args) {
     } catch (Error e) {
         stderr.printf ("%s\n", e.message);
         return 2;
+    }
+
+    if (!ai_enabled ()) {
+        stderr.printf ("AI is turned off for this account.\n");
+        return 1;
     }
 
     if (opt_undo) {

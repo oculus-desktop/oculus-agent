@@ -60,6 +60,10 @@ AGENT
 chmod +x $work/fakeagent
 export OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent
 
+# With AI turned off for the account nothing starts
+out=$(OCULUS_AGENT_AI_ENABLED=0 $bin -- hello 2>&1); [ $? = 1 ] || fail "ran with AI off: $out"
+[ "$out" = "AI is turned off for this account." ] || fail "wrong message with AI off: $out"
+
 # Plain run: the default agent, no snapshot, no local endpoint, and the session record is gone afterwards
 out=$($bin -- hello 2>&1) || fail "plain run failed: $out"
 echo "$out" | grep -q "ARGS:hello" || fail "arguments not passed: $out"

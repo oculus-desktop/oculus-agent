@@ -8,3 +8,4 @@ TryExec=oculus-agent
 Terminal=false
 Categories=Development;
 Keywords=ai;agent;claude;codex;opencode;
+X-Oculus-RequiresAI=true
