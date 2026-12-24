@@ -16,7 +16,9 @@ ADR 0041. Written in Vala.
   printed. The setting `snapshot-before-auto` (default on) controls this.
 - **`--undo`** puts back the folder the last session that ran without asking worked in, from that session's
   snapshot, through Strata's `Restore` (which keeps what was there under a "before restore" name, so an undo can itself
-  be undone). `--undo-home` restores the whole home folder instead. The last session is recorded in
+  be undone; the record is forgotten after a successful undo). Strata takes paths inside the home, so `--undo` of a folder
+  outside the home is refused. `--undo-home` (and a session started in the home itself) puts back each top-level entry
+  of the home that is not as it was; entries made at the top level since stay. The last session is recorded in
   `$XDG_STATE_HOME/oculus-agent/last-session.ini`.
 - **`--local`** (or the setting `use-local-models`) starts a loopback-only bridge to the model service for the
   length of the session and sets `OPENAI_BASE_URL` and `OPENAI_API_KEY` for the agent. Other users on the same
@@ -26,7 +28,8 @@ ADR 0041. Written in Vala.
   whether it runs without asking, the snapshot), for the panel tray.
 - `data/com.oculusdesktop.agent.desktop.in` opens it in Terminal ("AI Agent"), the target for a shortcut.
 
-Not verified: the `--full-auto` flag name for Codex against the installed Codex; a real Strata snapshot (the test
-uses a stand-in service); running inside the Terminal app.
+Verified against Strata's real helper on btrfs in a VM (create, restore, undo of a folder and of the home, a killed
+launcher, a person's own edits). Not verified: the `--full-auto` flag name for Codex against the installed Codex (it is
+deprecated upstream); the Strata manager service with polkit; running inside the Terminal app.
 
     meson setup build && ninja -C build && meson test -C build
