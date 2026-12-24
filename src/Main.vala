@@ -55,18 +55,26 @@ int main (string[] args) {
     }
 
     if (opt_undo) {
-        string snap, dir;
-        if (!Snapshot.recall (out snap, out dir)) {
+        string snap, dir, record;
+        int others;
+        if (!Snapshot.recall (out snap, out dir, out record, out others)) {
             stderr.printf ("No session that ran without asking has been recorded.\n");
             return 1;
         }
         var target = opt_undo_home ? Environment.get_home_dir () : dir;
+        if (!opt_undo_home && Snapshot.inside_home (dir) == "") {
+            // Everything in the home is "the session's folder", including what the person did there themselves
+            stderr.printf ("That session started in your home folder, so undoing it would put back everything in it, including your own work since.\n");
+            stderr.printf ("If that is what you want, run: oculus-agent --undo --undo-home\n");
+            return 1;
+        }
         try {
             var kept = Snapshot.undo (snap, target);
             print ("Put %s back as it was in snapshot %s.\n", target, snap);
             foreach (var k in kept) print ("What was there before is kept as %s.\n", k);
             if (kept.length > 0) print ("That includes anything you changed yourself since the session started.\n");
-            Snapshot.forget ();
+            if (others > 0) print ("%d other session%s started from the same snapshot, so what they changed in these folders is back as it was too.\n", others, others == 1 ? "" : "s");
+            Snapshot.forget (record);
         } catch (Error e) {
             stderr.printf ("Could not restore %s: %s\n", target, e.message);
             return 1;
@@ -122,6 +130,11 @@ int main (string[] args) {
         }
         var want_snapshot = !opt_no_snapshot && (settings == null || settings.get_boolean ("snapshot-before-auto"));
         if (want_snapshot) {
+            if (Snapshot.inside_home (Environment.get_current_dir ()) == null) {
+                stderr.printf ("%s is outside your home folder, and snapshots only cover the home, so %s was not started without asking.\n", Environment.get_current_dir (), agent.name);
+                stderr.printf ("Run it without --auto, or pass --no-snapshot to go ahead with nothing to go back to.\n");
+                return 1;
+            }
             try {
                 snapshot = Snapshot.take ("Before a %s session".printf (agent.name));
                 stderr.printf ("Took snapshot %s. If the session goes wrong, restore from it in Strata.\n", snapshot);

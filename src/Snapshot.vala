@@ -76,41 +76,93 @@ public class Snapshot {
         return kept;
     }
 
-    // The snapshot of the last session that ran without asking, and where it ran, so that "--undo" needs no arguments
-    static string last_file () {
-        return Path.build_filename (Environment.get_user_state_dir (), "oculus-agent", "last-session.ini");
+    // One record per session that ran without asking, so two sessions that start together (and so can share a snapshot)
+    // each keep their own, and "--undo" needs no arguments: it takes the newest. The name sorts by start time.
+    static string records_dir () {
+        return Path.build_filename (Environment.get_user_state_dir (), "oculus-agent", "sessions");
     }
 
-    public static void remember (string snapshot, string directory) {
+    // Returns the record, to hand to forget () once undone
+    public static string remember (string snapshot, string directory) {
         var file = new KeyFile ();
         file.set_string ("session", "snapshot", snapshot);
         file.set_string ("session", "directory", directory);
-        DirUtils.create_with_parents (Path.get_dirname (last_file ()), 0700);
+        DirUtils.create_with_parents (records_dir (), 0700);
+        var record = Path.build_filename (records_dir (), "%020lld-%d.ini".printf (GLib.get_real_time (), (int) Posix.getpid ()));
         try {
-            file.save_to_file (last_file ());
+            file.save_to_file (record);
         } catch (Error e) {
             warning ("Could not record the session for --undo: %s", e.message);
         }
+        return record;
     }
 
     // Once undone, nothing is left to undo: the record must not outlive that, because putting the home folder back can
     // bring an older session's record with it, and a second --undo would then roll back that session instead.
-    public static void forget () {
-        FileUtils.unlink (last_file ());
+    public static void forget (string record) {
+        FileUtils.unlink (record);
     }
 
-    public static bool recall (out string snapshot, out string directory) {
-        snapshot = "";
-        directory = "";
+    static KeyFile? load (string record) {
         var file = new KeyFile ();
         try {
-            file.load_from_file (last_file (), KeyFileFlags.NONE);
-            snapshot = file.get_string ("session", "snapshot");
-            directory = file.get_string ("session", "directory");
-            return snapshot != "" && directory != "";
+            file.load_from_file (record, KeyFileFlags.NONE);
+            return file.get_string ("session", "snapshot") != "" && file.get_string ("session", "directory") != "" ? file : null;
         } catch (Error e) {
-            return false;
+            return null;
         }
+    }
+
+    static string[] records () {
+        string[] names = {};
+        try {
+            var dir = Dir.open (records_dir ());
+            string? name;
+            while ((name = dir.read_name ()) != null) {
+                if (name.has_suffix (".ini")) names += name;
+            }
+        } catch (FileError e) {
+            return {};
+        }
+        for (int i = 1; i < names.length; i++) {
+            for (int j = i; j > 0 && strcmp (names[j - 1], names[j]) > 0; j--) {
+                var t = names[j]; names[j] = names[j - 1]; names[j - 1] = t;
+            }
+        }
+        return names;
+    }
+
+    // The newest session's snapshot and folder. `others` is how many other recorded sessions share that snapshot:
+    // putting it back also undoes their changes in the same folders, which the caller should say.
+    public static bool recall (out string snapshot, out string directory, out string record, out int others) {
+        snapshot = "";
+        directory = "";
+        record = "";
+        others = 0;
+        var names = records ();
+        for (int i = names.length - 1; i >= 0; i--) {
+            var path = Path.build_filename (records_dir (), names[i]);
+            var file = load (path);
+            if (file == null) continue;
+            try {
+                snapshot = file.get_string ("session", "snapshot");
+                directory = file.get_string ("session", "directory");
+                record = path;
+            } catch (Error e) {
+                continue;
+            }
+            foreach (var other in names) {
+                var other_path = Path.build_filename (records_dir (), other);
+                if (other_path == path) continue;
+                var f = load (other_path);
+                try {
+                    if (f != null && f.get_string ("session", "snapshot") == snapshot) others++;
+                } catch (Error e) {
+                }
+            }
+            return true;
+        }
+        return false;
     }
 }
 

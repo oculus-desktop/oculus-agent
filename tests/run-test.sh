@@ -85,7 +85,7 @@ echo "$out" | grep -q "oculus-agent --undo" || fail "no undo hint: $out"
 # Strata takes paths inside the home, relative, and never the home itself
 export XDG_STATE_HOME=$work/state HOME=$work/home; mkdir -p $work/home/proj/deep $work/outside
 ( cd $work/home/proj && $bin --auto >/dev/null 2>&1 )
-[ -f $XDG_STATE_HOME/oculus-agent/last-session.ini ] || fail "session not recorded"
+[ "$(ls $XDG_STATE_HOME/oculus-agent/sessions | wc -l)" = 1 ] || fail "session not recorded"
 out=$($bin --undo 2>&1) || fail "undo failed: $out"
 grep -qx "snap-1 proj" $work/restore.log || fail "wrong restore: $(cat $work/restore.log)"
 echo "$out" | grep -q "$work/home/proj (before restore)\|$work/home/old.before-restore" || fail "kept name not reported: $out"
@@ -95,15 +95,32 @@ $bin --undo >/dev/null 2>&1 && fail "second undo ran again instead of finding no
 $bin --undo >/dev/null 2>&1 || fail "undo of a subfolder failed"
 grep -qx "snap-1 proj/deep" $work/restore.log || fail "wrong subfolder restore: $(cat $work/restore.log)"
 ( cd $work/home && $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
-$bin --undo >/dev/null 2>&1 || fail "undo of the home failed"
+# A session that started in the home is not undone by plain --undo: it would put back the person's own work too
+out=$($bin --undo 2>&1) && fail "plain undo of a session in the home ran: $out"
+echo "$out" | grep -q -- "--undo-home" || fail "no pointer to --undo-home: $out"
+[ ! -s $work/restore.log ] || fail "restore ran for the home without --undo-home"
+$bin --undo --undo-home >/dev/null 2>&1 || fail "undo of the home failed"
 [ "$(sort $work/restore.log | tr '\n' ,)" = "snap-1 docs,snap-1 old," ] || fail "home restore should put back each changed top-level entry: $(cat $work/restore.log)"
 # A killed launcher has still recorded its snapshot
 ( cd $work/home/proj && FAKE_KILL=1 $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
 $bin --undo >/dev/null 2>&1 || fail "undo after a killed session failed"
-# A folder outside the home has no snapshot
-( cd $work/outside && $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
-out=$($bin --undo 2>&1) && fail "undo outside the home succeeded: $out"
-[ ! -s $work/restore.log ] || fail "restore asked for outside the home: $(cat $work/restore.log)"
+# A folder outside the home has no snapshot, so nothing starts there without asking; with --no-snapshot it does, with nothing to undo
+: > $work/strata.log
+out=$(cd $work/outside && $bin --auto 2>&1) && fail "auto run outside the home started: $out"
+echo "$out" | grep -q "outside your home folder" || fail "wrong refusal outside the home: $out"
+echo "$out" | grep -q "ARGS:" && fail "agent ran outside the home"
+[ ! -s $work/strata.log ] || fail "snapshot taken outside the home"
+( cd $work/outside && $bin --auto --no-snapshot >/dev/null 2>&1 ) || fail "--no-snapshot outside the home refused"
+# Two sessions from one snapshot each have a record; undoing the newest says the other shares its snapshot, and keeps the other's record
+rm -rf $work/state
+( cd $work/home/proj && $bin --auto >/dev/null 2>&1 ); sleep 0.01
+( cd $work/home/proj/deep && $bin --auto >/dev/null 2>&1 )
+[ "$(ls $XDG_STATE_HOME/oculus-agent/sessions | wc -l)" = 2 ] || fail "two sessions should have two records"
+: > $work/restore.log
+out=$($bin --undo 2>&1) || fail "undo of the newer session failed: $out"
+grep -qx "snap-1 proj/deep" $work/restore.log || fail "undid the wrong session: $(cat $work/restore.log)"
+echo "$out" | grep -q "1 other session started from the same snapshot" || fail "shared snapshot not said: $out"
+[ "$(ls $XDG_STATE_HOME/oculus-agent/sessions | wc -l)" = 1 ] || fail "the other session's record was lost"
 rm -rf $work/state; $bin --undo >/dev/null 2>&1 && fail "undo with nothing recorded succeeded"
 
 # If the snapshot fails, the agent is not started without asking
@@ -129,18 +146,18 @@ FAKE_EXIT=3 $bin >/dev/null 2>&1; [ $? = 3 ] || fail "exit status not passed on"
 $bin --agent nope >/dev/null 2>&1; [ $? = 2 ] || fail "unknown agent accepted"
 OCULUS_AGENT_CODEX_BINARY= PATH=/nonexistent $bin --agent codex 2>&1 | grep -q "not installed" || fail "missing agent not reported"
 # Cabinet links: only a folder directly inside the Cabinet directory is accepted, and the agent starts there with a snapshot
-export OCULUS_AGENT_CABINET_DIR=$work/Cabinet; mkdir -p $work/Cabinet/pong $work/outside; ln -s $work/outside $work/Cabinet/sneaky
+export OCULUS_AGENT_CABINET_DIR=$work/home/Cabinet; mkdir -p $work/home/Cabinet/pong $work/outside; ln -s $work/outside $work/home/Cabinet/sneaky
 rm -f $work/strata.log
-out=$($bin --url "oculus-agent://cabinet?dir=$work/Cabinet/pong" 2>&1) || fail "cabinet link failed: $out"
+out=$($bin --url "oculus-agent://cabinet?dir=$work/home/Cabinet/pong" 2>&1) || fail "cabinet link failed: $out"
 echo "$out" | grep -q "ARGS:--dangerously-skip-permissions Read GAME.md" || fail "cabinet run not automatic with a first message: $out"
 grep -q "Before a Claude Code session" $work/strata.log || fail "cabinet run took no snapshot"
-out=$($bin --agent opencode --url "oculus-agent://cabinet?dir=$work/Cabinet/pong" 2>&1) || fail "opencode cabinet link failed: $out"
+out=$($bin --agent opencode --url "oculus-agent://cabinet?dir=$work/home/Cabinet/pong" 2>&1) || fail "opencode cabinet link failed: $out"
 echo "$out" | grep -q "ARGS:--prompt Read GAME.md" || fail "opencode first message wrong: $out"
-for bad in "$work/outside" "$work/Cabinet" "$work/Cabinet/sneaky" "$work/Cabinet/pong/../../outside" "$work/Cabinet/nothing" "relative"; do
+for bad in "$work/outside" "$work/home/Cabinet" "$work/home/Cabinet/sneaky" "$work/home/Cabinet/pong/../../outside" "$work/home/Cabinet/nothing" "relative"; do
     out=$($bin --url "oculus-agent://cabinet?dir=$bad" 2>&1) && fail "accepted $bad: $out"
     echo "$out" | grep -q "ARGS:" && fail "agent ran for $bad"
 done
-$bin --url "http://cabinet?dir=$work/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another scheme"
-$bin --url "oculus-agent://evil?dir=$work/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another host"
+$bin --url "http://cabinet?dir=$work/home/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another scheme"
+$bin --url "oculus-agent://evil?dir=$work/home/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another host"
 
 echo OK

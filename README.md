@@ -16,10 +16,13 @@ ADR 0041. Written in Vala.
   printed. The setting `snapshot-before-auto` (default on) controls this.
 - **`--undo`** puts back the folder the last session that ran without asking worked in, from that session's
   snapshot, through Strata's `Restore` (which keeps what was there under a "before restore" name, so an undo can itself
-  be undone; the record is forgotten after a successful undo). Strata takes paths inside the home, so `--undo` of a folder
-  outside the home is refused. `--undo-home` (and a session started in the home itself) puts back each top-level entry
-  of the home that is not as it was; entries made at the top level since stay. The last session is recorded in
-  `$XDG_STATE_HOME/oculus-agent/last-session.ini`.
+  be undone; the record is forgotten after a successful undo). Strata only snapshots the home, so `--auto` refuses to start in a folder outside it (pass `--no-snapshot` to go ahead
+  with nothing to go back to). A session started in the home itself is not undone by plain `--undo`, because that would
+  put back the person's own work too: it asks for `--undo --undo-home`, which puts back each top-level entry of the
+  home that is not as it was (entries made at the top level since stay). Each session has its own record in
+  `$XDG_STATE_HOME/oculus-agent/sessions/`; `--undo` takes the newest, and says when other sessions share its snapshot
+  (two started in the same second get the same one), because putting it back undoes their changes in those folders too.
+  Codex's `--full-auto` has not been checked against an installed Codex.
 - **`--local`** (or the setting `use-local-models`) starts a loopback-only bridge to the model service for the
   length of the session and sets `OPENAI_BASE_URL` and `OPENAI_API_KEY` for the agent. Other users on the same
   computer could connect to that port while it runs. Per-agent configuration (Anthropic-style endpoints, Codex
