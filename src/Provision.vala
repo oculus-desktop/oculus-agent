@@ -1,0 +1,126 @@
+namespace OculusAgent {
+
+public enum State {
+    NOT_INSTALLED,
+    SIGNED_IN,
+    NOT_SIGNED_IN,
+    // Installed, and this agent has no command that says whether it is signed in
+    UNKNOWN;
+
+    public string to_string () {
+        switch (this) {
+            case NOT_INSTALLED: return "not-installed";
+            case SIGNED_IN: return "signed-in";
+            case NOT_SIGNED_IN: return "not-signed-in";
+            default: return "unknown";
+        }
+    }
+}
+
+// Installing an agent with mise, signing in, and finding out where things stand. Everything that runs here is a
+// command from the agent list, never something the person or an agent typed.
+public class Provision : Object {
+    static string mise_program () {
+        return Environment.get_variable ("OCULUS_AGENT_MISE") ?? "mise";
+    }
+
+    static string mise_data () {
+        return Environment.get_variable ("MISE_DATA_DIR") ?? Path.build_filename (Environment.get_home_dir (), ".local", "share", "mise");
+    }
+
+    // The real program for a command: what mise says is installed, then the PATH, then mise's shims (a shell started
+    // by a shortcut or the panel has no mise on its PATH).
+    public static string? which (string binary) {
+        var installed = mise_which (binary);
+        if (installed != null) return installed;
+        var found = Environment.find_program_in_path (binary);
+        if (found != null) return found;
+        var shim = Path.build_filename (mise_data (), "shims", binary);
+        return FileUtils.test (shim, FileTest.IS_EXECUTABLE) ? shim : null;
+    }
+
+    // What mise itself has installed
+    static string? mise_which (string binary) {
+        try {
+            string output;
+            int status;
+            Process.spawn_sync (null, { mise_program (), "which", binary }, null,
+                SpawnFlags.SEARCH_PATH | SpawnFlags.STDERR_TO_DEV_NULL, null, out output, null, out status);
+            var path = output.strip ();
+            if (Process.if_exited (status) && Process.exit_status (status) == 0 && path != "" && FileUtils.test (path, FileTest.IS_EXECUTABLE)) {
+                return path;
+            }
+        } catch (SpawnError e) {
+        }
+        return null;
+    }
+
+    public static bool interactive () {
+        return Posix.isatty (Posix.STDIN_FILENO) && Posix.isatty (Posix.STDERR_FILENO);
+    }
+
+    // y/n on the terminal; `assume` answers when nothing can be asked
+    public static bool ask (string question, bool default_yes, bool assume_yes) {
+        if (assume_yes) return true;
+        if (!interactive ()) return false;
+        stderr.printf ("%s %s ", question, default_yes ? "[Y/n]" : "[y/N]");
+        var line = stdin.read_line ();
+        if (line == null) return false;
+        line = line.strip ().down ();
+        if (line == "") return default_yes;
+        return line == "y" || line == "yes";
+    }
+
+    static int run (string[] argv, string[]? env_extra = null, bool quiet = false) {
+        try {
+            var launcher = new SubprocessLauncher (quiet ? SubprocessFlags.STDOUT_SILENCE | SubprocessFlags.STDERR_SILENCE : SubprocessFlags.NONE);
+            if (env_extra != null) {
+                for (int i = 0; i + 1 < env_extra.length; i += 2) launcher.setenv (env_extra[i], env_extra[i + 1], true);
+            }
+            var child = launcher.spawnv (argv);
+            child.wait ();
+            return child.get_if_exited () ? child.get_exit_status () : 128 + child.get_term_sig ();
+        } catch (Error e) {
+            stderr.printf ("Could not run %s: %s\n", argv[0], e.message);
+            return 127;
+        }
+    }
+
+    // Installs the agent for this account with mise, as the shell's missing-command fallback does for other tools
+    // (made the default, so its shim works from any folder). What it needs to run (Node) comes first.
+    public static bool install (Agent agent) {
+        foreach (var need in agent.needs) {
+            if (mise_which (need) == null) {
+                stderr.printf ("Installing %s, which %s needs...\n", need, agent.name);
+                if (run ({ mise_program (), "use", "--global", need + "@lts" }) != 0 && run ({ mise_program (), "use", "--global", need + "@latest" }) != 0) return false;
+            }
+        }
+        stderr.printf ("Installing %s...\n", agent.name);
+        return run ({ mise_program (), "use", "--global", agent.mise + "@latest" }) == 0 && agent.find () != null;
+    }
+
+    public static State state (Agent agent) {
+        var binary = agent.find ();
+        if (binary == null) return State.NOT_INSTALLED;
+        if (agent.status_argv == null) return State.UNKNOWN;
+        string[] argv = { "timeout", "20", binary };
+        foreach (var a in agent.status_argv) argv += a;
+        return run (argv, null, true) == 0 ? State.SIGNED_IN : State.NOT_SIGNED_IN;
+    }
+
+    // Opens the agent's own sign-in on the terminal, where the person can see and answer it. `device` asks for a code to
+    // type on another device, for a computer with no browser (or one the person is reaching over SSH).
+    public static bool login (Agent agent, bool device) {
+        var binary = agent.find ();
+        if (binary == null) return false;
+        if (agent.login_kind != "command") {
+            if (agent.login_hint != null) stderr.printf ("%s signs in when it starts. %s\n", agent.name, agent.login_hint);
+            return true;
+        }
+        string[] argv = { binary };
+        foreach (var a in (device && agent.login_device_argv != null ? agent.login_device_argv : agent.login_argv)) argv += a;
+        return run (argv) == 0;
+    }
+}
+
+}

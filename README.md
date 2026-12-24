@@ -1,14 +1,35 @@
 # oculus-agent
 
-Opens the user's coding agent (Claude Code, Codex or OpenCode) with the safety Oculus Desktop adds. Part of
+Opens the user's coding agent (Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot, OpenCode, Qwen Code or Goose) with the safety Oculus Desktop adds, installs it and signs it in when it is missing. Part of
 ADR 0041. Written in Vala.
 
     oculus-agent [--agent ID] [--auto] [--no-snapshot] [--local] [-- AGENT ARGS]
-    oculus-agent --list
+    oculus-agent --list [--json]
+    oculus-agent --install | --login [--device] | --status  [--agent ID]
     oculus-agent --undo [--undo-home]
 
-- **Default agent** comes from `com.oculusdesktop.agent default-agent`; `--agent` overrides it. If the agent is not
-  installed it says how to install it. Nothing is installed by this program.
+- **The agents** are listed in `data/agents.json` (installed to `/usr/share/oculus-agent/agents.json`): the mise tool that
+  installs each, its sign-in command and the command that says whether it is signed in, the flags that make it run
+  without asking, how a first message is given, and how it is pointed at local models. Adding an agent is a change to
+  that file. `--list` shows each one's state (not-installed, signed-in, not-signed-in, or unknown when the agent has
+  no command that says), and `--list --json` is what AI Settings reads.
+- **Default agent** comes from `com.oculusdesktop.agent default-agent`; `--agent` overrides it.
+- **Installing and signing in.** When the agent asked for is missing, the launcher asks on the terminal (or takes
+  `--yes`) and runs `mise use --global <tool>@latest`, with Node first for the agents that need it. Then, if the agent
+  has a sign-in command and says it is not signed in, it asks and runs the agent's own sign-in on the terminal; for
+  agents that ask when they start (Gemini CLI, OpenCode, Qwen Code) it says what to choose. `--login --device` uses the
+  device-code form where an agent has one, for a computer without a browser. Only agents in the list can be installed.
+  With AI turned off, nothing is offered. Nothing is installed without asking.
+- **Local models** (`--local`, or the setting `use-local-models`; `--cloud` overrides the setting) set the agent up for
+  that run only: environment variables, flags, or a temporary config file named by a variable. The agent's own config,
+  models and sign-in are not changed, so it uses its own models whenever this is not asked for. Claude Code is pointed
+  at `/v1/messages` and Codex at `/v1/responses` (llama-server serves both). Claude Code keeps a stored sign-in that
+  wins over any setting and would be sent to the local address, so for local runs it gets a separate config folder
+  (`$XDG_STATE_HOME/oculus-agent/claude-local`) with no sign-in, linked to the person's `CLAUDE.md`, commands, agents and
+  skills. Antigravity and Gemini CLI only talk to Google's models and refuse `--local`. The model is the person's
+  choice (`local-model`) or an installed one made for coding that can call tools; if there is none the agent is not
+  started, never quietly sent to a cloud model. Claude Code and Codex were run against a stand-in model socket with
+  their real sign-ins; Copilot, OpenCode, Qwen Code and Goose are set up from their documentation and say "not tested".
 - **`--auto`** runs the agent without asking for approval (`--dangerously-skip-permissions` for Claude Code,
   `--sandbox workspace-write --ask-for-approval never` for Codex, which dropped `--full-auto`; OpenCode has no such flag and refuses). Before it starts, Strata takes a snapshot of the home
   folder (`CreateSnapshot` on its service); the first one asks for the password. If the snapshot cannot be taken the
@@ -22,10 +43,8 @@ ADR 0041. Written in Vala.
   home that is not as it was (entries made at the top level since stay). Each session has its own record in
   `$XDG_STATE_HOME/oculus-agent/sessions/`; `--undo` takes the newest, and says when other sessions share its snapshot
   (two started in the same second get the same one), because putting it back undoes their changes in those folders too.
-- **`--local`** (or the setting `use-local-models`) starts a loopback-only bridge to the model service for the
-  length of the session and sets `OPENAI_BASE_URL` and `OPENAI_API_KEY` for the agent. Other users on the same
-  computer could connect to that port while it runs. Per-agent configuration (Anthropic-style endpoints, Codex
-  providers) is not done yet; only the environment variables are set.
+- **The bridge.** Most agents want an http address and the model service is on a private socket, so a loopback-only
+  bridge runs for the length of the session. Other users on the same computer could connect to that port while it runs.
 - **Sessions** are recorded as `$XDG_RUNTIME_DIR/oculus-agent/<pid>.json` while running (agent, pid, directory,
   whether it runs without asking, the snapshot), for the panel tray.
 - `data/com.oculusdesktop.agent.desktop.in` opens it in Terminal ("AI Agent"), the target for a shortcut.

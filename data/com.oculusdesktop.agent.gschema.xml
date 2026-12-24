@@ -4,7 +4,7 @@
     <key name="default-agent" type="s">
       <default>"claude"</default>
       <summary>The coding agent that opens with the agent shortcut</summary>
-      <description>One of claude, codex or opencode.</description>
+      <description>An agent from oculus-agent --list: claude, codex, agy, gemini, copilot, opencode, qwen or goose.</description>
     </key>
     <key name="snapshot-before-auto" type="b">
       <default>true</default>
@@ -14,7 +14,12 @@
     <key name="use-local-models" type="b">
       <default>false</default>
       <summary>Point agents at the models on this computer</summary>
-      <description>Sets OPENAI_BASE_URL for the session to a private bridge to the local model service.</description>
+      <description>For the session, the agent is pointed at a private bridge to the local model service, through environment variables and flags that touch none of its own settings. Agents that cannot use other models keep their own.</description>
+    </key>
+    <key name="local-model" type="s">
+      <default>""</default>
+      <summary>The model agents use when they are pointed at this computer</summary>
+      <description>The id of an installed model. Empty picks a model made for coding that can call tools.</description>
     </key>
   </schema>
 </schemalist>

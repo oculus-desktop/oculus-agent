@@ -43,8 +43,10 @@ cat > $work/models.py <<PY
 import socketserver, os
 class H(socketserver.StreamRequestHandler):
     def handle(self):
+        path = self.rfile.readline().split()[1]
         while self.rfile.readline().strip(): pass
         body = b'{"data":[{"id":"fake"}]}'
+        if path == b"/oculus/v1/catalog": body = b'{"models":[{"id":"other","kind":"image","tools":false},{"id":"fake","kind":"coding","tools":true}]}'
         self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
 socketserver.UnixStreamServer("$XDG_RUNTIME_DIR/oculus-models/api.sock", H).serve_forever()
 PY
@@ -53,15 +55,24 @@ python3 $work/models.py & sleep 0.5
 # Fake agent: prints its arguments and environment, and looks for its session record
 cat > $work/fakeagent <<'AGENT'
 #!/bin/bash
+# Signing in and the check for it, which only the agents with such commands have
+case "$*" in
+    "auth status"|"login status"|"login --status") [ -z "$FAKE_STATE" ] || [ -e "$FAKE_STATE" ]; exit $? ;;
+    "auth login"|"login"|"configure") echo "LOGIN:$*"; [ -z "$FAKE_STATE" ] || touch "$FAKE_STATE"; exit 0 ;;
+esac
 echo "ARGS:$*"
 echo "BASE:$OPENAI_BASE_URL"
+env | grep -E '^(CLAUDE_CONFIG_DIR|ANTHROPIC_|OCULUS_LOCAL_KEY|OPENAI_|GOOSE_|COPILOT_|OPENCODE_CONFIG)' | sed 's/^/ENV:/'
+[ -n "$OPENCODE_CONFIG" ] && echo "CONFIG:$(cat "$OPENCODE_CONFIG")"
 [ -n "$FAKE_KILL" ] && kill -9 $PPID
 ls "$XDG_RUNTIME_DIR/oculus-agent" | sed 's/^/SESSION:/'
-[ -n "$OPENAI_BASE_URL" ] && echo "MODELS:$(curl -s --max-time 5 $OPENAI_BASE_URL/models)"
+LOCAL_URL=${OPENAI_BASE_URL:-${ANTHROPIC_BASE_URL:+$ANTHROPIC_BASE_URL/v1}}
+[ -n "$LOCAL_URL" ] && echo "MODELS:$(curl -s --max-time 5 $LOCAL_URL/models)"
 exit ${FAKE_EXIT:-0}
 AGENT
 chmod +x $work/fakeagent
-export OCULUS_AGENT_CODEX_BINARY=$work/fakeagent OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent
+export OCULUS_AGENT_CODEX_BINARY=$work/fakeagent OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent OCULUS_AGENT_AGY_BINARY=$work/fakeagent
+export OCULUS_AGENT_CATALOG=$(dirname "$(readlink -f "$0")")/../data/agents.json
 
 # With AI turned off for the account nothing starts
 out=$(OCULUS_AGENT_AI_ENABLED=0 $bin -- hello 2>&1); [ $? = 1 ] || fail "ran with AI off: $out"
@@ -140,10 +151,111 @@ echo "$out" | grep -q "ARGS:--sandbox workspace-write --ask-for-approval never" 
 out=$($bin --agent opencode --auto 2>&1) && fail "opencode accepted --auto"
 echo "$out" | grep -q "no run-without-asking" || fail "wrong refusal: $out"
 
-# Local models: the agent gets a loopback address that reaches the model socket
+# Local models are for the session asked for, set up for the agent in the way that agent takes it, and touch nothing else.
+# Without --local the agent is started exactly as before: no endpoint, no extra flags, its own models and sign-in.
+out=$($bin --no-snapshot 2>&1) || fail "claude cloud run failed: $out"
+echo "$out" | grep -q "CLAUDE_CONFIG_DIR" && fail "Claude's config folder changed for a cloud run: $out"
+echo "$out" | grep -q "ENV:" && fail "environment set up for local models without asking: $out"
+out=$($bin --agent codex 2>&1) || fail "codex cloud run failed: $out"
+echo "$out" | grep -q "ARGS:$" || fail "codex got flags it was not asked for: $out"
+echo "$out" | grep -q "ENV:" && fail "environment set up for codex without asking: $out"
+# Claude Code: its own address (no /v1), a token, one model; nothing OpenAI-shaped that could change a ChatGPT sign-in
 out=$($bin --local 2>&1) || fail "local run failed: $out"
-echo "$out" | grep -Eq "BASE:http://127.0.0.1:[0-9]+/v1" || fail "no local endpoint: $out"
+echo "$out" | grep -Eq "ENV:ANTHROPIC_BASE_URL=http://127.0.0.1:[0-9]+$" || fail "no Anthropic endpoint: $out"
+echo "$out" | grep -q "ENV:ANTHROPIC_MODEL=fake" || fail "wrong or no model: $out"
+echo "$out" | grep -q "ENV:ANTHROPIC_AUTH_TOKEN=local" || fail "no token: $out"
+echo "$out" | grep -q "ENV:OPENAI_" && fail "OpenAI variables set for Claude: $out"
+# Its own config folder (with no sign-in) so the stored login is never sent to the local address; the person's own is not changed
+echo "$out" | grep -Eq "ENV:CLAUDE_CONFIG_DIR=.*/oculus-agent/claude-local" || fail "no separate config folder: $out"
+[ -f "$XDG_STATE_HOME/oculus-agent/claude-local/.claude.json" ] || fail "config folder not set up"
+[ ! -e $work/home/.claude/.claude.json ] || fail "the person's own Claude folder was changed"
 echo "$out" | grep -q '"id":"fake"' || fail "bridge did not reach the model socket: $out"
+# Codex: flags for this run only (its own provider list is not edited), the Responses API, a key it reads from a variable
+out=$($bin --agent codex --local 2>&1) || fail "codex local run failed: $out"
+echo "$out" | grep -Eq 'ARGS:-c model_providers.oculus=\{name="Oculus",base_url="http://127.0.0.1:[0-9]+/v1",wire_api="responses",env_key="OCULUS_LOCAL_KEY"\} -c model_provider="oculus" -c model="fake"' || fail "codex flags wrong: $out"
+echo "$out" | grep -q "ENV:OCULUS_LOCAL_KEY=local" || fail "codex key not set: $out"
+echo "$out" | grep -q "ENV:OPENAI_API_KEY" && fail "OPENAI_API_KEY set for codex, which would override its own sign-in: $out"
+# --local with --auto: the local flags come first, then the run-without-asking ones
+out=$($bin --agent codex --local --auto --no-snapshot 2>&1) || fail "codex local auto failed: $out"
+echo "$out" | grep -Eq 'ARGS:-c .* --sandbox workspace-write --ask-for-approval never' || fail "flag order wrong: $out"
+# An agent that is tied to its vendor's models refuses --local, and with the setting alone would just run its own
+out=$($bin --agent agy --local 2>&1) && fail "agy accepted --local: $out"
+echo "$out" | grep -q "only talks to Google" || fail "no reason given: $out"
+echo "$out" | grep -q "ARGS:" && fail "agy ran with --local"
+# A config file written for one run, readable by the person only, gone afterwards
+out=$($bin --agent opencode --local 2>&1) || fail "opencode local run failed: $out"
+echo "$out" | grep -Eq 'CONFIG:.*"baseURL":"http://127.0.0.1:[0-9]+/v1".*"model":"oculus/fake"' || fail "opencode config wrong: $out"
+[ -z "$(ls $XDG_RUNTIME_DIR/oculus-agent | grep -- -local.json)" ] || fail "temporary config left behind: $(ls $XDG_RUNTIME_DIR/oculus-agent)"
+# No model that can use tools: refused, never quietly sent to a cloud model
+cat > $work/models-empty.py <<PY
+import socketserver, os
+class H(socketserver.StreamRequestHandler):
+    def handle(self):
+        path = self.rfile.readline().split()[1]
+        while self.rfile.readline().strip(): pass
+        body = b'{"data":[{"id":"other"}]}' if path != b"/oculus/v1/catalog" else b'{"models":[{"id":"other","kind":"image","tools":false}]}'
+        self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
+PY
+mv $XDG_RUNTIME_DIR/oculus-models/api.sock $XDG_RUNTIME_DIR/oculus-models/api.sock.real
+python3 - <<PY &
+import runpy, sys
+sys.argv = ["x"]
+exec(open("$work/models-empty.py").read() + '\nsocketserver.UnixStreamServer("$XDG_RUNTIME_DIR/oculus-models/api.sock", H).serve_forever()')
+PY
+sleep 0.5
+out=$($bin --local 2>&1) && fail "local run started with no usable model: $out"
+echo "$out" | grep -q "No model that can use tools" || fail "wrong message with no usable model: $out"
+echo "$out" | grep -q "ARGS:" && fail "agent ran with no usable model"
+kill %3 2>/dev/null; rm -f $XDG_RUNTIME_DIR/oculus-models/api.sock; mv $XDG_RUNTIME_DIR/oculus-models/api.sock.real $XDG_RUNTIME_DIR/oculus-models/api.sock
+
+# The agent list says what is installed, signed in, and able to use the models on this computer
+list=$($bin --list --json) || fail "list failed"
+echo "$list" | python3 -c '
+import json, sys
+a = {x["id"]: x for x in json.load(sys.stdin)}
+assert sorted(a) == ["agy", "claude", "codex", "copilot", "gemini", "goose", "opencode", "qwen"], sorted(a)
+assert a["claude"]["state"] == "signed-in" and a["claude"]["local"] == "yes", a["claude"]
+assert a["agy"]["local"] == "no" and a["gemini"]["local"] == "no"
+assert a["qwen"]["state"] == "not-installed" and a["qwen"]["local"] == "untested"
+assert a["opencode"]["auto"] is False and a["claude"]["auto"] is True and a["goose"]["auto"] is True
+' || fail "list wrong: $list"
+
+# Installing with mise, then signing in. mise is a stand-in that records what it was asked and puts the program on the PATH.
+mkdir -p $work/bin
+cat > $work/fakemise <<MISE
+#!/bin/bash
+echo "mise \$*" >> $work/mise.log
+case "\$1 \$2" in
+    "which node") [ -e $work/bin/node ] && echo $work/bin/node; exit \$? ;;
+    "which "*) [ -x $work/bin/\$2 ] && echo $work/bin/\$2; exit \$? ;;
+    "use --global") tool=\${3%@*}; for b in goose-agent:goose npm:@qwen-code/qwen-code:qwen node:node; do [ "\${b%:*}" = "\$tool" ] && cp $work/fakeagent $work/bin/\${b##*:}; done; exit 0 ;;
+esac
+exit 1
+MISE
+chmod +x $work/fakemise
+export OCULUS_AGENT_MISE=$work/fakemise PATH=$work/bin:$PATH
+out=$($bin --agent goose --yes -- hello 2>&1) || fail "install and run failed: $out"
+grep -qx "mise use --global goose-agent@latest" $work/mise.log || fail "goose not installed with mise: $(cat $work/mise.log)"
+echo "$out" | grep -q "ARGS:hello" || fail "goose did not start after installing: $out"
+# Not asked (no terminal, no --yes): nothing is installed, and the way to do it is said
+: > $work/mise.log
+out=$($bin --agent qwen < /dev/null 2>&1) && fail "qwen started without being installed: $out"
+echo "$out" | grep -q "oculus-agent --install --agent qwen" || fail "no way to install said: $out"
+! grep -q 'use --global' $work/mise.log || fail "installed without being asked: $(cat $work/mise.log)"
+# Node first for the agents that run on it
+out=$($bin --install --agent qwen --yes 2>&1) || fail "--install failed: $out"
+[ "$(grep -n 'use --global' $work/mise.log | sed 's/.*global //' | tr '\n' ' ')" = "node@lts npm:@qwen-code/qwen-code@latest " ] || fail "node not installed first: $(cat $work/mise.log)"
+# Installed but not signed in: offered, done on the terminal, and checked before the agent starts
+export FAKE_STATE=$work/signed-in
+out=$($bin --yes -- hi 2>&1) || fail "sign-in run failed: $out"
+echo "$out" | grep -q "LOGIN:auth login" || fail "claude sign-in not run: $out"
+echo "$out" | grep -q "ARGS:hi" || fail "claude did not start after signing in: $out"
+rm -f $FAKE_STATE
+out=$($bin -- hi < /dev/null 2>&1) && fail "agent started without being signed in: $out"
+echo "$out" | grep -q "oculus-agent --login --agent claude" || fail "no way to sign in said: $out"
+[ "$($bin --status)" = "not-signed-in" ] || fail "status wrong"
+touch $FAKE_STATE; [ "$($bin --status)" = "signed-in" ] || fail "status wrong when signed in"
+unset FAKE_STATE
 
 # The exit status passes through; unknown and missing agents say so
 FAKE_EXIT=3 $bin >/dev/null 2>&1; [ $? = 3 ] || fail "exit status not passed on"

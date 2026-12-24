@@ -5,6 +5,13 @@ static bool opt_auto = false;
 static bool opt_no_snapshot = false;
 static bool opt_local = false;
 static bool opt_list = false;
+static bool opt_json = false;
+static bool opt_install = false;
+static bool opt_login = false;
+static bool opt_device = false;
+static bool opt_status = false;
+static bool opt_yes = false;
+static bool opt_cloud = false;
 static bool opt_undo = false;
 static bool opt_undo_home = false;
 static string? opt_url = null;
@@ -12,14 +19,21 @@ static string? opt_url = null;
 static string[]? opt_rest = null;
 
 const OptionEntry[] OPTIONS = {
-    { "agent", 'a', 0, OptionArg.STRING, ref opt_agent, "The agent to run (claude, codex, opencode); default from settings", "ID" },
+    { "agent", 'a', 0, OptionArg.STRING, ref opt_agent, "The agent to run (see --list); default from settings", "ID" },
     { "auto", 0, 0, OptionArg.NONE, ref opt_auto, "Run without asking for approval, after taking a snapshot", null },
     { "no-snapshot", 0, 0, OptionArg.NONE, ref opt_no_snapshot, "With --auto, skip the snapshot (nothing to go back to)", null },
     { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
     { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app (oculus-agent://cabinet?dir=...); only ~/Cabinet folders are accepted", "URL" },
     { "undo", 0, 0, OptionArg.NONE, ref opt_undo, "Put back the folder the last session that ran without asking worked in, as it was before (Strata keeps what is there now)", null },
     { "undo-home", 0, 0, OptionArg.NONE, ref opt_undo_home, "With --undo, put back the whole home folder, not only that session's folder", null },
-    { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents and whether they are installed", null },
+    { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents, whether they are installed and signed in, and whether they can use the models on this computer", null },
+    { "json", 0, 0, OptionArg.NONE, ref opt_json, "With --list, print JSON", null },
+    { "install", 0, 0, OptionArg.NONE, ref opt_install, "Install the agent with mise, then sign in", null },
+    { "login", 0, 0, OptionArg.NONE, ref opt_login, "Sign in to the agent", null },
+    { "device", 0, 0, OptionArg.NONE, ref opt_device, "With --login, sign in with a code to type on another device, for a computer without a browser", null },
+    { "status", 0, 0, OptionArg.NONE, ref opt_status, "Say whether the agent is installed and signed in", null },
+    { "yes", 0, 0, OptionArg.NONE, ref opt_yes, "Answer yes to the install and sign-in questions", null },
+    { "cloud", 0, 0, OptionArg.NONE, ref opt_cloud, "Use the agent's own models even when the setting points agents at this computer", null },
     { "", 0, 0, OptionArg.STRING_ARRAY, ref opt_rest, null, "[-- AGENT ARGUMENTS]" },
     { null }
 };
@@ -83,9 +97,29 @@ int main (string[] args) {
     }
 
     if (opt_list) {
+        var list = new Json.Builder ();
+        list.begin_array ();
         foreach (var a in Agent.all ()) {
-            var found = a.find ();
-            print ("%s\t%s\t%s\n", a.id, a.name, found ?? "not installed");
+            var state = Provision.state (a);
+            if (opt_json) {
+                list.begin_object ();
+                list.set_member_name ("id").add_string_value (a.id);
+                list.set_member_name ("name").add_string_value (a.name);
+                list.set_member_name ("state").add_string_value (state.to_string ());
+                list.set_member_name ("login").add_string_value (a.login_kind);
+                list.set_member_name ("auto").add_boolean_value (a.can_run_without_asking);
+                list.set_member_name ("local").add_string_value (a.local.supported ? (a.local.verified ? "yes" : "untested") : "no");
+                if (a.local.note != null) list.set_member_name ("local_note").add_string_value (a.local.note);
+                list.end_object ();
+            } else {
+                print ("%s\t%s\t%s\t%s\n", a.id, a.name, a.find () ?? "not installed", state.to_string ());
+            }
+        }
+        list.end_array ();
+        if (opt_json) {
+            var gen = new Json.Generator ();
+            gen.root = list.get_root ();
+            print ("%s\n", gen.to_data (null));
         }
         return 0;
     }
@@ -97,10 +131,40 @@ int main (string[] args) {
         stderr.printf ("Unknown agent '%s'. Known: claude, codex, opencode.\n", id);
         return 2;
     }
+    if (opt_status) {
+        print ("%s\n", Provision.state (agent).to_string ());
+        return 0;
+    }
+    if (opt_install || opt_login) {
+        if (opt_install && agent.find () == null && !Provision.install (agent)) {
+            stderr.printf ("%s was not installed.\n", agent.name);
+            return 1;
+        }
+        return Provision.login (agent, opt_device) ? 0 : 1;
+    }
+
     var binary = agent.find ();
     if (binary == null) {
-        stderr.printf ("%s is not installed. %s\n", agent.name, agent.install_hint);
-        return 127;
+        // Asked for and not there: offer to install it, then sign in
+        if (!Provision.ask ("%s is not installed. Install it with mise?".printf (agent.name), true, opt_yes)) {
+            stderr.printf ("%s is not installed. %s\n", agent.name, agent.install_hint);
+            return 127;
+        }
+        if (!Provision.install (agent)) {
+            stderr.printf ("%s could not be installed. Run oculus-agent --install --agent %s to try again.\n", agent.name, agent.id);
+            return 127;
+        }
+        binary = agent.find ();
+    }
+    if (agent.login_kind == "command" && Provision.state (agent) == State.NOT_SIGNED_IN) {
+        if (!Provision.ask ("%s is not signed in. Sign in now?".printf (agent.name), true, opt_yes)) {
+            stderr.printf ("Sign in with: oculus-agent --login --agent %s\n", agent.id);
+            return 1;
+        }
+        if (!Provision.login (agent, opt_device) || Provision.state (agent) == State.NOT_SIGNED_IN) {
+            stderr.printf ("%s is still not signed in.\n", agent.name);
+            return 1;
+        }
     }
 
     string? first_prompt = null;
@@ -117,14 +181,14 @@ int main (string[] args) {
             return 1;
         }
         first_prompt = "Read GAME.md in this folder and build the game it describes, following its rules. Work only in this folder.";
-        opt_auto = agent.auto_flag != null;
+        opt_auto = agent.can_run_without_asking;
     }
 
     var argv = new GenericArray<string> ();
     argv.add (binary);
     string? snapshot = null;
     if (opt_auto) {
-        if (agent.auto_flag == null) {
+        if (!agent.can_run_without_asking) {
             stderr.printf ("%s has no run-without-asking mode to turn on from here.\n", agent.name);
             return 2;
         }
@@ -146,37 +210,59 @@ int main (string[] args) {
                 return 1;
             }
         }
-        foreach (var flag in agent.auto_flag.split (" ")) argv.add (flag);
+        if (agent.auto_args != null) foreach (var flag in agent.auto_args) argv.add (flag);
     }
     if (first_prompt != null) {
-        if (agent.prompt_flag != null) argv.add (agent.prompt_flag);
-        argv.add (first_prompt);
+        if (agent.prompt_args == null) {
+            stderr.printf ("%s cannot be given a first message from here.\n", agent.name);
+            return 2;
+        }
+        foreach (var part in agent.prompt_args) argv.add (part.replace ("{prompt}", first_prompt));
     }
     if (opt_rest != null) {
         foreach (var r in opt_rest) argv.add (r);
     }
 
     var launcher = new SubprocessLauncher (SubprocessFlags.NONE);
+    foreach (var key in agent.auto_env.get_keys ()) {
+        if (opt_auto) launcher.setenv (key, agent.auto_env.lookup (key), true);
+    }
+
+    // The models on this computer are used only when asked for (--local, or the setting). Otherwise nothing about the
+    // agent changes, and it uses its own models and sign-in as it always has.
+    bool asked_local = opt_local;
+    bool by_setting = !opt_local && !opt_cloud && settings != null && settings.get_boolean ("use-local-models");
     Bridge? bridge = null;
-    if (opt_local || (settings != null && settings.get_boolean ("use-local-models"))) {
-        var sock = Path.build_filename (Environment.get_variable ("XDG_RUNTIME_DIR") ?? "", "oculus-models", "api.sock");
-        if (!FileUtils.test (sock, FileTest.EXISTS)) {
-            // Starting the service creates the socket
+    LocalSession? local = null;
+    if (asked_local || by_setting) {
+        if (!agent.local.supported) {
+            // Said plainly, and the agent runs with its own models only when the person did not ask for local on this run
+            stderr.printf ("%s %s\n", agent.name, agent.local.note ?? "cannot use the models on this computer.");
+            if (asked_local) return 2;
+            stderr.printf ("It runs with its own models.\n");
+        } else {
             try {
-                Bus.get_sync (BusType.SESSION).call_sync ("com.oculusdesktop.Models1", "/com/oculusdesktop/Models1",
-                    "com.oculusdesktop.Models1", "ListInstalled", null, null, DBusCallFlags.NONE, 10000);
+                Models.wake ();
+                var model = Models.pick (settings != null ? settings.get_string ("local-model") : null);
+                if (model == null) {
+                    stderr.printf ("No model that can use tools is installed, so %s was not started with the models on this computer.\n", agent.name);
+                    stderr.printf ("Install one in AI Settings, or run with --cloud to use %s's own models.\n", agent.name);
+                    return 1;
+                }
+                bridge = new Bridge (Models.socket_path ());
+                local = LocalSession.build (agent, "http://127.0.0.1:%u".printf (bridge.port), model);
+                foreach (var key in local.env.get_keys ()) launcher.setenv (key, local.env.lookup (key), true);
+                // After the binary, before everything else the person gave
+                var with_local = new GenericArray<string> ();
+                with_local.add (argv.get (0));
+                foreach (var a in local.args) with_local.add (a);
+                for (int i = 1; i < argv.length; i++) with_local.add (argv.get (i));
+                argv = with_local;
+                stderr.printf ("%s uses %s on this computer.%s\n", agent.name, model, agent.local.verified ? "" : " (Not tested with this agent yet.)");
             } catch (Error e) {
-                stderr.printf ("The model service did not start: %s\n", e.message);
+                stderr.printf ("Could not set up the models on this computer: %s\n", e.message);
                 return 1;
             }
-        }
-        try {
-            bridge = new Bridge (sock);
-            launcher.setenv ("OPENAI_BASE_URL", "http://127.0.0.1:%u/v1".printf (bridge.port), true);
-            launcher.setenv ("OPENAI_API_KEY", "local", true);
-        } catch (Error e) {
-            stderr.printf ("Could not reach the local models: %s\n", e.message);
-            return 1;
         }
     }
 
@@ -207,6 +293,7 @@ int main (string[] args) {
 
     session.end ();
     if (bridge != null) bridge.stop ();
+    if (local != null) local.cleanup ();
     if (snapshot != null) {
         stderr.printf ("This session ran without asking. To undo it: oculus-agent --undo (add --undo-home for the whole home folder), or restore from snapshot %s in Strata.\n", snapshot);
     }

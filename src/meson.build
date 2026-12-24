@@ -2,6 +2,8 @@ executable(
     'oculus-agent',
     'Agents.vala',
     'Bridge.vala',
+    'Local.vala',
+    'Provision.vala',
     'Cabinet.vala',
     'Session.vala',
     'Snapshot.vala',
