@@ -224,6 +224,7 @@ int main (string[] args) {
     }
 
     var launcher = new SubprocessLauncher (SubprocessFlags.NONE);
+    launcher.setenv ("PATH", Provision.prepared_path (agent), true);
     foreach (var key in agent.auto_env.get_keys ()) {
         if (opt_auto) launcher.setenv (key, agent.auto_env.lookup (key), true);
     }

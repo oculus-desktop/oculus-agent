@@ -62,7 +62,7 @@ case "$*" in
 esac
 echo "ARGS:$*"
 echo "BASE:$OPENAI_BASE_URL"
-env | grep -E '^(CLAUDE_CONFIG_DIR|ANTHROPIC_|OCULUS_LOCAL_KEY|OPENAI_|GOOSE_|COPILOT_|OPENCODE_CONFIG)' | sed 's/^/ENV:/'
+env | grep -E '^(OPENAI_BASE_URL|CLAUDE_CONFIG_DIR|ANTHROPIC_|OCULUS_LOCAL_KEY|OPENAI_|GOOSE_|COPILOT_|OPENCODE_CONFIG)' | sed 's/^/ENV:/'
 [ -n "$OPENCODE_CONFIG" ] && echo "CONFIG:$(cat "$OPENCODE_CONFIG")"
 [ -n "$FAKE_KILL" ] && kill -9 $PPID
 ls "$XDG_RUNTIME_DIR/oculus-agent" | sed 's/^/SESSION:/'
@@ -148,7 +148,9 @@ out=$($bin --agent codex --auto --no-snapshot 2>&1) || fail "codex auto run fail
 echo "$out" | grep -q "ARGS:--sandbox workspace-write --ask-for-approval never" || fail "codex flags wrong: $out"
 
 # An agent with no run-without-asking mode refuses --auto
-out=$($bin --agent opencode --auto 2>&1) && fail "opencode accepted --auto"
+
+echo '{"agents":[{"id":"noauto","name":"No Auto","binary":"noauto","mise":"noauto"}]}' > $work/catalog-noauto.json
+out=$(OCULUS_AGENT_NOAUTO_BINARY=$work/fakeagent OCULUS_AGENT_CATALOG=$work/catalog-noauto.json $bin --agent noauto --auto 2>&1) && fail "an agent with no run-without-asking mode accepted --auto"
 echo "$out" | grep -q "no run-without-asking" || fail "wrong refusal: $out"
 
 # Local models are for the session asked for, set up for the agent in the way that agent takes it, and touch nothing else.
@@ -175,6 +177,10 @@ out=$($bin --agent codex --local 2>&1) || fail "codex local run failed: $out"
 echo "$out" | grep -Eq 'ARGS:-c model_providers.oculus=\{name="Oculus",base_url="http://127.0.0.1:[0-9]+/v1",wire_api="responses",env_key="OCULUS_LOCAL_KEY"\} -c model_provider="oculus" -c model="fake"' || fail "codex flags wrong: $out"
 echo "$out" | grep -q "ENV:OCULUS_LOCAL_KEY=local" || fail "codex key not set: $out"
 echo "$out" | grep -q "ENV:OPENAI_API_KEY" && fail "OPENAI_API_KEY set for codex, which would override its own sign-in: $out"
+# Qwen Code: forced to its OpenAI mode, because a stored sign-in choice would otherwise win over the environment
+out=$(OCULUS_AGENT_QWEN_BINARY=$work/fakeagent $bin --agent qwen --local 2>&1) || fail "qwen local run failed: $out"
+echo "$out" | grep -q "ARGS:--auth-type openai" || fail "qwen not forced to its OpenAI mode: $out"
+echo "$out" | grep -q "ENV:OPENAI_BASE_URL=http://127.0.0.1:[0-9]*/v1" || fail "qwen endpoint missing: $out"
 # --local with --auto: the local flags come first, then the run-without-asking ones
 out=$($bin --agent codex --local --auto --no-snapshot 2>&1) || fail "codex local auto failed: $out"
 echo "$out" | grep -Eq 'ARGS:-c .* --sandbox workspace-write --ask-for-approval never' || fail "flag order wrong: $out"
@@ -216,8 +222,8 @@ a = {x["id"]: x for x in json.load(sys.stdin)}
 assert sorted(a) == ["agy", "claude", "codex", "copilot", "gemini", "goose", "opencode", "qwen"], sorted(a)
 assert a["claude"]["state"] == "signed-in" and a["claude"]["local"] == "yes", a["claude"]
 assert a["agy"]["local"] == "no" and a["gemini"]["local"] == "no"
-assert a["qwen"]["state"] == "not-installed" and a["qwen"]["local"] == "untested"
-assert a["opencode"]["auto"] is False and a["claude"]["auto"] is True and a["goose"]["auto"] is True
+assert a["qwen"]["state"] == "not-installed" and a["qwen"]["local"] == "yes"
+assert a["opencode"]["auto"] is True and a["claude"]["auto"] is True and a["goose"]["auto"] is True
 ' || fail "list wrong: $list"
 
 # Installing with mise, then signing in. mise is a stand-in that records what it was asked and puts the program on the PATH.
@@ -268,7 +274,7 @@ out=$($bin --url "oculus-agent://cabinet?dir=$work/home/Cabinet/pong" 2>&1) || f
 echo "$out" | grep -q "ARGS:--dangerously-skip-permissions Read GAME.md" || fail "cabinet run not automatic with a first message: $out"
 grep -q "Before a Claude Code session" $work/strata.log || fail "cabinet run took no snapshot"
 out=$($bin --agent opencode --url "oculus-agent://cabinet?dir=$work/home/Cabinet/pong" 2>&1) || fail "opencode cabinet link failed: $out"
-echo "$out" | grep -q "ARGS:--prompt Read GAME.md" || fail "opencode first message wrong: $out"
+echo "$out" | grep -q "ARGS:--auto --prompt Read GAME.md" || fail "opencode first message wrong: $out"
 for bad in "$work/outside" "$work/home/Cabinet" "$work/home/Cabinet/sneaky" "$work/home/Cabinet/pong/../../outside" "$work/home/Cabinet/nothing" "relative"; do
     out=$($bin --url "oculus-agent://cabinet?dir=$bad" 2>&1) && fail "accepted $bad: $out"
     echo "$out" | grep -q "ARGS:" && fail "agent ran for $bad"

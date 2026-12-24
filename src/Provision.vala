@@ -55,6 +55,17 @@ public class Provision : Object {
         return null;
     }
 
+    // The PATH an agent runs with: what it needs (Node, for the agents that are npm packages) in front, found through
+    // mise, because a shell started by a shortcut or the panel has none of mise's tools on its PATH.
+    public static string prepared_path (Agent agent) {
+        var path = Environment.get_variable ("PATH") ?? "/usr/bin:/bin";
+        foreach (var need in agent.needs) {
+            var found = mise_which (need);
+            if (found != null) path = Path.get_dirname (found) + ":" + path;
+        }
+        return path;
+    }
+
     public static bool interactive () {
         return Posix.isatty (Posix.STDIN_FILENO) && Posix.isatty (Posix.STDERR_FILENO);
     }
@@ -71,9 +82,10 @@ public class Provision : Object {
         return line == "y" || line == "yes";
     }
 
-    static int run (string[] argv, string[]? env_extra = null, bool quiet = false) {
+    static int run (string[] argv, string[]? env_extra = null, bool quiet = false, string? path = null) {
         try {
             var launcher = new SubprocessLauncher (quiet ? SubprocessFlags.STDOUT_SILENCE | SubprocessFlags.STDERR_SILENCE : SubprocessFlags.NONE);
+            if (path != null) launcher.setenv ("PATH", path, true);
             if (env_extra != null) {
                 for (int i = 0; i + 1 < env_extra.length; i += 2) launcher.setenv (env_extra[i], env_extra[i + 1], true);
             }
@@ -105,7 +117,7 @@ public class Provision : Object {
         if (agent.status_argv == null) return State.UNKNOWN;
         string[] argv = { "timeout", "20", binary };
         foreach (var a in agent.status_argv) argv += a;
-        return run (argv, null, true) == 0 ? State.SIGNED_IN : State.NOT_SIGNED_IN;
+        return run (argv, null, true, prepared_path (agent)) == 0 ? State.SIGNED_IN : State.NOT_SIGNED_IN;
     }
 
     // Opens the agent's own sign-in on the terminal, where the person can see and answer it. `device` asks for a code to
@@ -119,7 +131,7 @@ public class Provision : Object {
         }
         string[] argv = { binary };
         foreach (var a in (device && agent.login_device_argv != null ? agent.login_device_argv : agent.login_argv)) argv += a;
-        return run (argv) == 0;
+        return run (argv, null, false, prepared_path (agent)) == 0;
     }
 }
 

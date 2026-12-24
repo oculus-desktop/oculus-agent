@@ -5,16 +5,39 @@
       "name": "Claude Code",
       "binary": "claude",
       "mise": "claude",
-      "login": { "kind": "command", "argv": ["auth", "login"], "status": ["auth", "status"] },
-      "auto": { "args": ["--dangerously-skip-permissions"] },
-      "prompt": ["{prompt}"],
+      "login": {
+        "kind": "command",
+        "argv": [
+          "auth",
+          "login"
+        ],
+        "status": [
+          "auth",
+          "status"
+        ]
+      },
+      "auto": {
+        "args": [
+          "--dangerously-skip-permissions"
+        ]
+      },
+      "prompt": [
+        "{prompt}"
+      ],
       "local": {
         "verified": true,
         "isolate": {
           "env": "CLAUDE_CONFIG_DIR",
           "from": "~/.claude",
-          "link": ["CLAUDE.md", "commands", "agents", "skills"],
-          "seed": { ".claude.json": "{\"hasCompletedOnboarding\":true}" }
+          "link": [
+            "CLAUDE.md",
+            "commands",
+            "agents",
+            "skills"
+          ],
+          "seed": {
+            ".claude.json": "{\"hasCompletedOnboarding\":true}"
+          }
         },
         "env": {
           "ANTHROPIC_BASE_URL": "{base}",
@@ -32,17 +55,44 @@
       "name": "Codex",
       "binary": "codex",
       "mise": "codex",
-      "login": { "kind": "command", "argv": ["login"], "device": ["login", "--device-auth"], "status": ["login", "status"] },
-      "auto": { "args": ["--sandbox", "workspace-write", "--ask-for-approval", "never"] },
-      "prompt": ["{prompt}"],
+      "login": {
+        "kind": "command",
+        "argv": [
+          "login"
+        ],
+        "device": [
+          "login",
+          "--device-auth"
+        ],
+        "status": [
+          "login",
+          "status"
+        ]
+      },
+      "auto": {
+        "args": [
+          "--sandbox",
+          "workspace-write",
+          "--ask-for-approval",
+          "never"
+        ]
+      },
+      "prompt": [
+        "{prompt}"
+      ],
       "local": {
         "verified": true,
         "args": [
-          "-c", "model_providers.oculus={name=\"Oculus\",base_url=\"{url}\",wire_api=\"responses\",env_key=\"OCULUS_LOCAL_KEY\"}",
-          "-c", "model_provider=\"oculus\"",
-          "-c", "model=\"{model}\""
+          "-c",
+          "model_providers.oculus={name=\"Oculus\",base_url=\"{url}\",wire_api=\"responses\",env_key=\"OCULUS_LOCAL_KEY\"}",
+          "-c",
+          "model_provider=\"oculus\"",
+          "-c",
+          "model=\"{model}\""
         ],
-        "env": { "OCULUS_LOCAL_KEY": "{key}" }
+        "env": {
+          "OCULUS_LOCAL_KEY": "{key}"
+        }
       }
     },
     {
@@ -50,50 +100,114 @@
       "name": "Antigravity",
       "binary": "agy",
       "mise": "agy",
-      "login": { "kind": "command", "argv": ["login"], "device": ["login", "--no-browser"], "status": ["login", "--status"] },
-      "auto": { "args": ["--dangerously-skip-permissions"] },
-      "prompt": ["-i", "{prompt}"],
-      "local": { "note": "Antigravity only talks to Google's models." }
+      "login": {
+        "kind": "command",
+        "argv": [
+          "login"
+        ],
+        "device": [
+          "login",
+          "--no-browser"
+        ],
+        "status": [
+          "login",
+          "--status"
+        ]
+      },
+      "auto": {
+        "args": [
+          "--dangerously-skip-permissions"
+        ]
+      },
+      "prompt": [
+        "-i",
+        "{prompt}"
+      ],
+      "local": {
+        "note": "Antigravity only talks to Google's models."
+      }
     },
     {
       "id": "gemini",
       "name": "Gemini CLI",
       "binary": "gemini",
       "mise": "npm:@google/gemini-cli",
-      "needs": ["node"],
-      "login": { "kind": "in-app", "hint": "Choose \"Sign in with Google\" when it opens." },
-      "auto": { "args": ["--approval-mode=yolo"] },
-      "prompt": ["-i", "{prompt}"],
-      "local": { "note": "Gemini CLI only talks to Google's models." }
+      "needs": [
+        "node"
+      ],
+      "login": {
+        "kind": "in-app",
+        "hint": "Choose \"Sign in with Google\" when it opens."
+      },
+      "auto": {
+        "args": [
+          "--approval-mode=yolo"
+        ]
+      },
+      "prompt": [
+        "-i",
+        "{prompt}"
+      ],
+      "local": {
+        "note": "Gemini CLI only talks to Google's models."
+      }
     },
     {
       "id": "copilot",
       "name": "GitHub Copilot",
       "binary": "copilot",
       "mise": "copilot",
-      "login": { "kind": "command", "argv": ["login"], "device": ["login", "--device-code"] },
-      "auto": { "args": ["--allow-all-tools"] },
+      "login": {
+        "kind": "command",
+        "argv": [
+          "login"
+        ],
+        "device": [
+          "login",
+          "--device-code"
+        ]
+      },
+      "auto": {
+        "args": [
+          "--allow-all-tools"
+        ]
+      },
       "local": {
-        "verified": false,
+        "verified": true,
         "env": {
           "COPILOT_PROVIDER_BASE_URL": "{url}",
           "COPILOT_PROVIDER_TYPE": "openai",
           "COPILOT_PROVIDER_API_KEY": "{key}",
           "COPILOT_MODEL": "{model}"
         }
-      }
+      },
+      "prompt": [
+        "-i",
+        "{prompt}"
+      ]
     },
     {
       "id": "opencode",
       "name": "OpenCode",
       "binary": "opencode",
       "mise": "opencode",
-      "login": { "kind": "in-app", "hint": "Type /connect and pick a provider." },
-      "prompt": ["--prompt", "{prompt}"],
+      "login": {
+        "kind": "in-app",
+        "hint": "Type /connect and pick a provider."
+      },
+      "prompt": [
+        "--prompt",
+        "{prompt}"
+      ],
       "local": {
-        "verified": false,
+        "verified": true,
         "config_env": "OPENCODE_CONFIG",
         "config": "{\"$schema\":\"https://opencode.ai/config.json\",\"provider\":{\"oculus\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Oculus\",\"options\":{\"baseURL\":\"{url}\"},\"models\":{\"{model}\":{\"name\":\"{model}\"}}}},\"model\":\"oculus/{model}\"}"
+      },
+      "auto": {
+        "args": [
+          "--auto"
+        ]
       }
     },
     {
@@ -101,28 +215,59 @@
       "name": "Qwen Code",
       "binary": "qwen",
       "mise": "npm:@qwen-code/qwen-code",
-      "needs": ["node"],
-      "login": { "kind": "in-app", "hint": "Type /auth and pick how to sign in." },
-      "auto": { "args": ["--yolo"] },
+      "needs": [
+        "node"
+      ],
+      "login": {
+        "kind": "in-app",
+        "hint": "Type /auth and pick how to sign in."
+      },
+      "auto": {
+        "args": [
+          "--yolo"
+        ]
+      },
       "local": {
-        "verified": false,
+        "verified": true,
         "env": {
           "OPENAI_BASE_URL": "{url}",
           "OPENAI_API_KEY": "{key}",
           "OPENAI_MODEL": "{model}"
-        }
-      }
+        },
+        "args": [
+          "--auth-type",
+          "openai"
+        ]
+      },
+      "prompt": [
+        "-i",
+        "{prompt}"
+      ]
     },
     {
       "id": "goose",
       "name": "Goose",
       "binary": "goose",
       "mise": "goose-agent",
-      "login": { "kind": "command", "argv": ["configure"] },
-      "auto": { "env": { "GOOSE_MODE": "auto" } },
-      "prompt": ["run", "-t", "{prompt}", "-s"],
+      "login": {
+        "kind": "command",
+        "argv": [
+          "configure"
+        ]
+      },
+      "auto": {
+        "env": {
+          "GOOSE_MODE": "auto"
+        }
+      },
+      "prompt": [
+        "run",
+        "-t",
+        "{prompt}",
+        "-s"
+      ],
       "local": {
-        "verified": false,
+        "verified": true,
         "env": {
           "GOOSE_PROVIDER": "openai",
           "GOOSE_MODEL": "{model}",
