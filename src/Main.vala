@@ -146,6 +146,7 @@ int main (string[] args) {
     var binary = agent.find ();
     if (binary == null) {
         // Asked for and not there: offer to install it, then sign in
+        if (!Provision.install_allowed ()) return 127;
         if (!Provision.ask ("%s is not installed. Install it with mise?".printf (agent.name), true, opt_yes)) {
             stderr.printf ("%s is not installed. %s\n", agent.name, agent.install_hint);
             return 127;

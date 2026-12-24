@@ -248,6 +248,19 @@ echo "$out" | grep -q "ARGS:hello" || fail "goose did not start after installing
 out=$($bin --agent qwen < /dev/null 2>&1) && fail "qwen started without being installed: $out"
 echo "$out" | grep -q "oculus-agent --install --agent qwen" || fail "no way to install said: $out"
 ! grep -q 'use --global' $work/mise.log || fail "installed without being asked: $(cat $work/mise.log)"
+# A supervised account: a parent who allowed the agent launcher has not allowed installing one
+mkdir -p $work/policy; export OCULUS_AI_POLICY_DIR=$work/policy
+printf 'agents\nask\n' > $work/policy/$(id -u)
+: > $work/mise.log; rm -f $work/bin/qwen
+out=$($bin --agent qwen --yes 2>&1) && fail "installed on a supervised account without a parent's yes: $out"
+echo "$out" | grep -q "A parent has to allow installing coding agents" || fail "no reason given: $out"
+! grep -q 'use --global' $work/mise.log || fail "mise ran for a supervised account: $(cat $work/mise.log)"
+out=$($bin --install --agent qwen --yes 2>&1) && fail "--install worked on a supervised account: $out"
+! grep -q 'use --global' $work/mise.log || fail "mise ran for --install on a supervised account"
+printf 'agents\nask\nagent-installs\n' > $work/policy/$(id -u)
+$bin --install --agent qwen --yes >/dev/null 2>&1 || fail "install failed after a parent allowed it"
+grep -q 'use --global' $work/mise.log || fail "nothing installed after a parent allowed it"
+unset OCULUS_AI_POLICY_DIR; rm -f $work/bin/qwen $work/bin/node; : > $work/mise.log
 # Node first for the agents that run on it
 out=$($bin --install --agent qwen --yes 2>&1) || fail "--install failed: $out"
 [ "$(grep -n 'use --global' $work/mise.log | sed 's/.*global //' | tr '\n' ' ')" = "node@lts npm:@qwen-code/qwen-code@latest " ] || fail "node not installed first: $(cat $work/mise.log)"

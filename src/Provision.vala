@@ -98,9 +98,41 @@ public class Provision : Object {
         }
     }
 
+    // A supervised account has a lock only root can change, /var/lib/oculus-family-ai/<uid>, with one allowed feature per
+    // line; no file means nobody restricts the account. OCULUS_AI_POLICY_DIR moves it (tests).
+    static bool parent_permits (string feature) {
+        var dir = Environment.get_variable ("OCULUS_AI_POLICY_DIR") ?? "/var/lib/oculus-family-ai";
+        string text;
+        try {
+            FileUtils.get_contents (Path.build_filename (dir, ((uint) Posix.getuid ()).to_string ()), out text);
+        } catch (FileError e) {
+            // Missing means no restriction; unreadable must not open the door
+            return e.code == FileError.NOENT;
+        }
+        foreach (var line in text.split ("\n")) {
+            if (line.strip () == feature) return true;
+        }
+        return false;
+    }
+
+    // Installing an agent downloads and runs someone else's program: on a supervised account a parent has to allow it,
+    // and asking is Family's job. Best effort: the account may have no parent, or Family may not be running.
+    public static bool install_allowed () {
+        if (parent_permits ("agent-installs")) return true;
+        try {
+            Bus.get_sync (BusType.SYSTEM).call_sync ("com.oculusdesktop.Family1", "/com/oculusdesktop/Family1",
+                "com.oculusdesktop.Family1", "AskAi", new Variant ("(s)", "agent-installs"), null, DBusCallFlags.NONE, 5000);
+            stderr.printf ("A parent has to allow installing coding agents. A request has been sent.\n");
+        } catch (Error e) {
+            stderr.printf ("A parent has to allow installing coding agents.\n");
+        }
+        return false;
+    }
+
     // Installs the agent for this account with mise, as the shell's missing-command fallback does for other tools
     // (made the default, so its shim works from any folder). What it needs to run (Node) comes first.
     public static bool install (Agent agent) {
+        if (!install_allowed ()) return false;
         foreach (var need in agent.needs) {
             if (mise_which (need) == null) {
                 stderr.printf ("Installing %s, which %s needs...\n", need, agent.name);
