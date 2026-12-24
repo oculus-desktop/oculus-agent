@@ -248,6 +248,14 @@ echo "$out" | grep -q "ARGS:hello" || fail "goose did not start after installing
 out=$($bin --agent qwen < /dev/null 2>&1) && fail "qwen started without being installed: $out"
 echo "$out" | grep -q "oculus-agent --install --agent qwen" || fail "no way to install said: $out"
 ! grep -q 'use --global' $work/mise.log || fail "installed without being asked: $(cat $work/mise.log)"
+# For a shell that did not find a command: offered only for an agent we know, and with nothing said when AI is off
+out=$(OCULUS_AGENT_AI_ENABLED=0 $bin --offer --agent goose --yes 2>&1); [ $? = 127 ] && [ -z "$out" ] || fail "--offer said something with AI off: $out"
+out=$($bin --offer --agent not-an-agent 2>&1); [ $? = 127 ] && [ -z "$out" ] || fail "--offer said something for an unknown command: $out"
+rm -f $work/bin/goose; : > $work/mise.log
+$bin --path --agent goose >/dev/null 2>&1 && fail "--path found an agent that is not installed"
+$bin --offer --agent goose --yes >/dev/null 2>&1 || fail "--offer failed"
+grep -qx "mise use --global goose-agent@latest" $work/mise.log || fail "--offer did not install: $(cat $work/mise.log)"
+[ "$($bin --path --agent goose)" = "$work/bin/goose" ] || fail "--path wrong: $($bin --path --agent goose)"
 # A supervised account: a parent who allowed the agent launcher has not allowed installing one
 mkdir -p $work/policy; export OCULUS_AI_POLICY_DIR=$work/policy
 printf 'agents\nask\n' > $work/policy/$(id -u)

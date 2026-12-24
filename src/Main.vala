@@ -10,6 +10,8 @@ static bool opt_install = false;
 static bool opt_login = false;
 static bool opt_device = false;
 static bool opt_status = false;
+static bool opt_offer = false;
+static bool opt_path = false;
 static bool opt_yes = false;
 static bool opt_cloud = false;
 static bool opt_undo = false;
@@ -32,6 +34,8 @@ const OptionEntry[] OPTIONS = {
     { "login", 0, 0, OptionArg.NONE, ref opt_login, "Sign in to the agent", null },
     { "device", 0, 0, OptionArg.NONE, ref opt_device, "With --login, sign in with a code to type on another device, for a computer without a browser", null },
     { "status", 0, 0, OptionArg.NONE, ref opt_status, "Say whether the agent is installed and signed in", null },
+    { "offer", 0, 0, OptionArg.NONE, ref opt_offer, "For a shell that did not find the agent's command: offer to install it and sign in (silent when AI is off)", null },
+    { "path", 0, 0, OptionArg.NONE, ref opt_path, "Print where the agent's program is, or exit 1", null },
     { "yes", 0, 0, OptionArg.NONE, ref opt_yes, "Answer yes to the install and sign-in questions", null },
     { "cloud", 0, 0, OptionArg.NONE, ref opt_cloud, "Use the agent's own models even when the setting points agents at this computer", null },
     { "", 0, 0, OptionArg.STRING_ARRAY, ref opt_rest, null, "[-- AGENT ARGUMENTS]" },
@@ -53,6 +57,33 @@ bool ai_enabled () {
     return new GLib.Settings ("com.oculusdesktop.ai").get_boolean ("enabled");
 }
 
+// The agent asked for is not installed or not signed in: offers to fix that, on the terminal. Returns 0 when it is ready,
+// otherwise the status to exit with.
+int ensure_ready (Agent agent) {
+    if (agent.find () == null) {
+        if (!Provision.install_allowed ()) return 127;
+        if (!Provision.ask ("%s is not installed. Install it with mise?".printf (agent.name), true, opt_yes)) {
+            stderr.printf ("%s is not installed. %s\n", agent.name, agent.install_hint);
+            return 127;
+        }
+        if (!Provision.install (agent)) {
+            stderr.printf ("%s could not be installed. Run oculus-agent --install --agent %s to try again.\n", agent.name, agent.id);
+            return 127;
+        }
+    }
+    if (agent.login_kind == "command" && Provision.state (agent) == State.NOT_SIGNED_IN) {
+        if (!Provision.ask ("%s is not signed in. Sign in now?".printf (agent.name), true, opt_yes)) {
+            stderr.printf ("Sign in with: oculus-agent --login --agent %s\n", agent.id);
+            return 1;
+        }
+        if (!Provision.login (agent, opt_device) || Provision.state (agent) == State.NOT_SIGNED_IN) {
+            stderr.printf ("%s is still not signed in.\n", agent.name);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main (string[] args) {
     var ctx = new OptionContext ("- run a coding agent");
     ctx.add_main_entries (OPTIONS, null);
@@ -64,6 +95,8 @@ int main (string[] args) {
     }
 
     if (!ai_enabled ()) {
+        // A shell asking about a command it did not find must not show that AI exists
+        if (opt_offer || opt_path) return 127;
         stderr.printf ("AI is turned off for this account.\n");
         return 1;
     }
@@ -128,13 +161,21 @@ int main (string[] args) {
     var id = opt_agent ?? (settings != null ? settings.get_string ("default-agent") : "claude");
     var agent = Agent.lookup (id);
     if (agent == null) {
-        stderr.printf ("Unknown agent '%s'. Known: claude, codex, opencode.\n", id);
+        if (opt_offer || opt_path) return 127;
+        stderr.printf ("Unknown agent '%s'. See oculus-agent --list.\n", id);
         return 2;
     }
     if (opt_status) {
         print ("%s\n", Provision.state (agent).to_string ());
         return 0;
     }
+    if (opt_path) {
+        var found = agent.find ();
+        if (found == null) return 1;
+        print ("%s\n", found);
+        return 0;
+    }
+    if (opt_offer) return ensure_ready (agent);
     if (opt_install || opt_login) {
         if (opt_install && agent.find () == null && !Provision.install (agent)) {
             stderr.printf ("%s was not installed.\n", agent.name);
@@ -143,30 +184,9 @@ int main (string[] args) {
         return Provision.login (agent, opt_device) ? 0 : 1;
     }
 
+    var not_ready = ensure_ready (agent);
+    if (not_ready != 0) return not_ready;
     var binary = agent.find ();
-    if (binary == null) {
-        // Asked for and not there: offer to install it, then sign in
-        if (!Provision.install_allowed ()) return 127;
-        if (!Provision.ask ("%s is not installed. Install it with mise?".printf (agent.name), true, opt_yes)) {
-            stderr.printf ("%s is not installed. %s\n", agent.name, agent.install_hint);
-            return 127;
-        }
-        if (!Provision.install (agent)) {
-            stderr.printf ("%s could not be installed. Run oculus-agent --install --agent %s to try again.\n", agent.name, agent.id);
-            return 127;
-        }
-        binary = agent.find ();
-    }
-    if (agent.login_kind == "command" && Provision.state (agent) == State.NOT_SIGNED_IN) {
-        if (!Provision.ask ("%s is not signed in. Sign in now?".printf (agent.name), true, opt_yes)) {
-            stderr.printf ("Sign in with: oculus-agent --login --agent %s\n", agent.id);
-            return 1;
-        }
-        if (!Provision.login (agent, opt_device) || Provision.state (agent) == State.NOT_SIGNED_IN) {
-            stderr.printf ("%s is still not signed in.\n", agent.name);
-            return 1;
-        }
-    }
 
     string? first_prompt = null;
     if (opt_url != null) {
