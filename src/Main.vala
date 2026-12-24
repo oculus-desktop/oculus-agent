@@ -292,7 +292,7 @@ int main (string[] args) {
     try {
         string[] command = {};
         foreach (var part in argv.data) command += part;
-        child = launcher.spawnv (command);
+        child = spawn_argv (launcher, command);
     } catch (Error e) {
         stderr.printf ("Could not start %s: %s\n", agent.name, e.message);
         return 127;

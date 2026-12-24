@@ -89,7 +89,7 @@ public class Provision : Object {
             if (env_extra != null) {
                 for (int i = 0; i + 1 < env_extra.length; i += 2) launcher.setenv (env_extra[i], env_extra[i + 1], true);
             }
-            var child = launcher.spawnv (argv);
+            var child = spawn_argv (launcher, argv);
             child.wait ();
             return child.get_if_exited () ? child.get_exit_status () : 128 + child.get_term_sig ();
         } catch (Error e) {
