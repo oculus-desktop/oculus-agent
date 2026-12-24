@@ -62,9 +62,11 @@ int main (string[] args) {
         }
         var target = opt_undo_home ? Environment.get_home_dir () : dir;
         try {
-            var kept = Snapshot.restore (snap, target);
+            var kept = Snapshot.undo (snap, target);
             print ("Put %s back as it was in snapshot %s.\n", target, snap);
-            if (kept != "") print ("What was there before is kept as %s.\n", kept);
+            foreach (var k in kept) print ("What was there before is kept as %s.\n", k);
+            if (kept.length > 0) print ("That includes anything you changed yourself since the session started.\n");
+            Snapshot.forget ();
         } catch (Error e) {
             stderr.printf ("Could not restore %s: %s\n", target, e.message);
             return 1;
@@ -123,6 +125,8 @@ int main (string[] args) {
             try {
                 snapshot = Snapshot.take ("Before a %s session".printf (agent.name));
                 stderr.printf ("Took snapshot %s. If the session goes wrong, restore from it in Strata.\n", snapshot);
+                // Recorded now, not when the session ends: if this launcher is killed, --undo still knows where to go back to
+                Snapshot.remember (snapshot, Environment.get_current_dir ());
             } catch (Error e) {
                 stderr.printf ("Could not take a snapshot, so %s was not started without asking: %s\n", agent.name, e.message);
                 stderr.printf ("Run it without --auto, or pass --no-snapshot to go ahead with nothing to go back to.\n");
@@ -191,7 +195,6 @@ int main (string[] args) {
     session.end ();
     if (bridge != null) bridge.stop ();
     if (snapshot != null) {
-        Snapshot.remember (snapshot, session_dir);
         stderr.printf ("This session ran without asking. To undo it: oculus-agent --undo (add --undo-home for the whole home folder), or restore from snapshot %s in Strata.\n", snapshot);
     }
     return status;

@@ -16,13 +16,15 @@ fail() { echo "FAIL: $1"; exit 1; }
 cat > $work/strata.py <<PY
 import sys
 from gi.repository import Gio, GLib
-XML = '<node><interface name="com.oculusdesktop.Strata"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="Restore"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
+XML = '<node><interface name="com.oculusdesktop.Strata"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="ListDirectory"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="Restore"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
 def call(conn, sender, path, iface, method, params, inv):
     if "$work/strata-fails":
         pass
     import os
     if os.path.exists("$work/strata-fails"):
         inv.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Not authorized"); return
+    if method == "ListDirectory":
+        inv.return_value(GLib.Variant("(s)", ('[{"name":"docs","status":"changed"},{"name":".config","status":"same"},{"name":"old","status":"deleted"}]',))); return
     if method == "Restore":
         open("$work/restore.log", "a").write(" ".join(params.unpack()) + "\n")
         inv.return_value(GLib.Variant("(s)", ("old.before-restore",))); return
@@ -53,6 +55,7 @@ cat > $work/fakeagent <<'AGENT'
 #!/bin/bash
 echo "ARGS:$*"
 echo "BASE:$OPENAI_BASE_URL"
+[ -n "$FAKE_KILL" ] && kill -9 $PPID
 ls "$XDG_RUNTIME_DIR/oculus-agent" | sed 's/^/SESSION:/'
 [ -n "$OPENAI_BASE_URL" ] && echo "MODELS:$(curl -s --max-time 5 $OPENAI_BASE_URL/models)"
 exit ${FAKE_EXIT:-0}
@@ -79,13 +82,28 @@ grep -q "Before a Claude Code session" $work/strata.log || fail "no snapshot com
 echo "$out" | grep -q "oculus-agent --undo" || fail "no undo hint: $out"
 
 # --undo puts back the folder the session ran in, from its snapshot; --undo-home the whole home folder
-export XDG_STATE_HOME=$work/state HOME=$work/home; mkdir -p $work/home $work/proj
-( cd $work/proj && $bin --auto >/dev/null 2>&1 )
+# Strata takes paths inside the home, relative, and never the home itself
+export XDG_STATE_HOME=$work/state HOME=$work/home; mkdir -p $work/home/proj/deep $work/outside
+( cd $work/home/proj && $bin --auto >/dev/null 2>&1 )
+[ -f $XDG_STATE_HOME/oculus-agent/last-session.ini ] || fail "session not recorded"
 out=$($bin --undo 2>&1) || fail "undo failed: $out"
-grep -q "^snap-1 $work/proj\$" $work/restore.log || fail "wrong restore: $(cat $work/restore.log)"
-echo "$out" | grep -q "old.before-restore" || fail "kept name not reported: $out"
-$bin --undo --undo-home >/dev/null 2>&1 || fail "undo-home failed"
-grep -q "^snap-1 $work/home\$" $work/restore.log || fail "home not restored: $(cat $work/restore.log)"
+grep -qx "snap-1 proj" $work/restore.log || fail "wrong restore: $(cat $work/restore.log)"
+echo "$out" | grep -q "$work/home/proj (before restore)\|$work/home/old.before-restore" || fail "kept name not reported: $out"
+echo "$out" | grep -q "anything you changed yourself" || fail "no warning about the person's own changes: $out"
+$bin --undo >/dev/null 2>&1 && fail "second undo ran again instead of finding nothing recorded"
+( cd $work/home/proj/deep && $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
+$bin --undo >/dev/null 2>&1 || fail "undo of a subfolder failed"
+grep -qx "snap-1 proj/deep" $work/restore.log || fail "wrong subfolder restore: $(cat $work/restore.log)"
+( cd $work/home && $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
+$bin --undo >/dev/null 2>&1 || fail "undo of the home failed"
+[ "$(sort $work/restore.log | tr '\n' ,)" = "snap-1 docs,snap-1 old," ] || fail "home restore should put back each changed top-level entry: $(cat $work/restore.log)"
+# A killed launcher has still recorded its snapshot
+( cd $work/home/proj && FAKE_KILL=1 $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
+$bin --undo >/dev/null 2>&1 || fail "undo after a killed session failed"
+# A folder outside the home has no snapshot
+( cd $work/outside && $bin --auto >/dev/null 2>&1 ); : > $work/restore.log
+out=$($bin --undo 2>&1) && fail "undo outside the home succeeded: $out"
+[ ! -s $work/restore.log ] || fail "restore asked for outside the home: $(cat $work/restore.log)"
 rm -rf $work/state; $bin --undo >/dev/null 2>&1 && fail "undo with nothing recorded succeeded"
 
 # If the snapshot fails, the agent is not started without asking
