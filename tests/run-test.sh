@@ -61,7 +61,7 @@ ls "$XDG_RUNTIME_DIR/oculus-agent" | sed 's/^/SESSION:/'
 exit ${FAKE_EXIT:-0}
 AGENT
 chmod +x $work/fakeagent
-export OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent
+export OCULUS_AGENT_CODEX_BINARY=$work/fakeagent OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent
 
 # With AI turned off for the account nothing starts
 out=$(OCULUS_AGENT_AI_ENABLED=0 $bin -- hello 2>&1); [ $? = 1 ] || fail "ran with AI off: $out"
@@ -131,6 +131,10 @@ echo "$out" | grep -q "no-snapshot" || fail "no way forward offered: $out"
 out=$($bin --auto --no-snapshot 2>&1) || fail "--no-snapshot run failed: $out"
 echo "$out" | grep -q "ARGS:--dangerously-skip-permissions" || fail "no-snapshot auto run did not start: $out"
 rm $work/strata-fails
+
+# Codex gets its own flags, as separate arguments (it has no --full-auto)
+out=$($bin --agent codex --auto --no-snapshot 2>&1) || fail "codex auto run failed: $out"
+echo "$out" | grep -q "ARGS:--sandbox workspace-write --ask-for-approval never" || fail "codex flags wrong: $out"
 
 # An agent with no run-without-asking mode refuses --auto
 out=$($bin --agent opencode --auto 2>&1) && fail "opencode accepted --auto"

@@ -5,7 +5,7 @@ public class Agent : Object {
     public string id;
     public string name;
     public string binary;
-    // The flag that makes it run without asking, or null when it has none
+    // The flags (space separated) that make it run without asking, or null when it has none
     public string? auto_flag;
     public string install_hint;
     // How a first message is given: a flag, or null for a plain argument
@@ -35,7 +35,7 @@ public class Agent : Object {
         return {
             new Agent ("claude", "Claude Code", "claude", "--dangerously-skip-permissions",
                        "Install it from https://claude.com/claude-code"),
-            new Agent ("codex", "Codex", "codex", "--full-auto",
+            new Agent ("codex", "Codex", "codex", "--sandbox workspace-write --ask-for-approval never",
                        "Install it with: npm install -g @openai/codex"),
             new Agent ("opencode", "OpenCode", "opencode", null,
                        "Install it from https://opencode.ai") { prompt_flag = "--prompt" }

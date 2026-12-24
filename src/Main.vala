@@ -146,7 +146,7 @@ int main (string[] args) {
                 return 1;
             }
         }
-        argv.add (agent.auto_flag);
+        foreach (var flag in agent.auto_flag.split (" ")) argv.add (flag);
     }
     if (first_prompt != null) {
         if (agent.prompt_flag != null) argv.add (agent.prompt_flag);
