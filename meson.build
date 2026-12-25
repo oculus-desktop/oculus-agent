@@ -33,3 +33,11 @@ ask_parts_test = executable(
     build_by_default: false
 )
 test('ask-parts', ask_parts_test, protocol: 'tap')
+
+cabinet_test = executable(
+    'cabinet-test',
+    'tests/cabinet-test.vala', 'src/Cabinet.vala',
+    dependencies: deps,
+    build_by_default: false
+)
+test('cabinet', cabinet_test, protocol: 'tap')

@@ -8,6 +8,16 @@ public class Cabinet : Object {
         return (override_dir != null && override_dir != "") ? override_dir : Path.build_filename (Environment.get_home_dir (), "Cabinet");
     }
 
+    // The command that opens a link in a terminal, or null for a link not accepted. Terminal's -e takes one string,
+    // which it types into a shell, so the link is not passed on as received: it is written again from the folder it was
+    // checked to name, with everything a shell could read escaped.
+    public static string[]? terminal_argv (string terminal, string url) {
+        var dir = folder_from_url (url);
+        if (dir == null) return null;
+        var canonical = "oculus-agent://cabinet?dir=%s".printf (Uri.escape_string (dir, null, false));
+        return { terminal, "-e", "oculus-agent --url %s".printf (Shell.quote (canonical)) };
+    }
+
     public static string? folder_from_url (string url) {
         Uri uri;
         try {

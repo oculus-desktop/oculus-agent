@@ -22,6 +22,7 @@ static bool opt_ask = false;
 static bool opt_ask_info = false;
 static bool opt_sync_skills = false;
 static string? opt_url = null;
+static string? opt_open_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
 
@@ -31,6 +32,7 @@ const OptionEntry[] OPTIONS = {
     { "no-snapshot", 0, 0, OptionArg.NONE, ref opt_no_snapshot, "With --auto, skip the snapshot (nothing to go back to)", null },
     { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
     { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app (oculus-agent://cabinet?dir=...); only ~/Cabinet folders are accepted", "URL" },
+    { "open-url", 0, 0, OptionArg.STRING, ref opt_open_url, "Open such a request in a new terminal (what the link handler runs)", "URL" },
     { "undo", 0, 0, OptionArg.NONE, ref opt_undo, "Put back the folder the last session that ran without asking worked in, as it was before (Strata keeps what is there now)", null },
     { "undo-home", 0, 0, OptionArg.NONE, ref opt_undo_home, "With --undo, put back the whole home folder, not only that session's folder", null },
     { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents, whether they are installed and signed in, and whether they can use the models on this computer", null },
@@ -161,6 +163,22 @@ int main (string[] args) {
         if (opt_offer || opt_path) return 127;
         stderr.printf ("AI is turned off for this account.\n");
         return 1;
+    }
+
+    if (opt_open_url != null) {
+        var terminal = Environment.get_variable ("OCULUS_AGENT_TERMINAL") ?? "com.oculusdesktop.terminal";
+        var command = Cabinet.terminal_argv (terminal, opt_open_url);
+        if (command == null) {
+            stderr.printf ("Not a request this launcher accepts: %s\n", opt_open_url);
+            return 2;
+        }
+        try {
+            spawn_argv (new SubprocessLauncher (SubprocessFlags.NONE), command);
+        } catch (Error e) {
+            stderr.printf ("Could not open a terminal: %s\n", e.message);
+            return 127;
+        }
+        return 0;
     }
 
     if (opt_undo) {

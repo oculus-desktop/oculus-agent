@@ -56,6 +56,8 @@ ADR 0041. Written in Vala.
 - **Sessions** are recorded as `$XDG_RUNTIME_DIR/oculus-agent/<pid>.json` while running (agent, pid, directory,
   whether it runs without asking, the snapshot), for the panel tray.
 - `data/com.oculusdesktop.agent.desktop.in` opens it in Terminal ("AI Agent"), the target for a shortcut.
+- `data/com.oculusdesktop.agent.url.desktop.in` handles `oculus-agent://` links with `--open-url`, which checks the
+  link and writes it again before Terminal types it into a shell.
 
 Verified against Strata's real helper on btrfs in a VM (create, restore, undo of a folder and of the home, a killed
 launcher, a person's own edits). Codex's flags were checked against codex-cli 0.180.0 (`--help` and parsing). Not verified: the Strata manager service with polkit; running inside the Terminal app.

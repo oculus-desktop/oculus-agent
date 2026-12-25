@@ -2,7 +2,7 @@
 Type=Application
 Name=AI Agent Requests
 Comment=Opens a coding agent for a game made in Cabinet
-Exec=com.oculusdesktop.terminal -e oculus-agent --url %u
+Exec=oculus-agent --open-url %u
 TryExec=oculus-agent
 NoDisplay=true
 Terminal=false
