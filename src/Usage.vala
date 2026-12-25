@@ -61,11 +61,17 @@ public class Usage : Object {
         return new DateTime.now_utc ().to_unix ();
     }
 
-    // Every installed agent, asked at the same time so that a slow one does not hold up the rest
+    // What the check in progress found
+    private Usage? answer;
+
+    // Every installed agent, asked at the same time so that a slow one does not hold up the rest. All on this thread:
+    // checks in threads of their own could deadlock in GLib, each registering types the other was waiting for.
     public static Usage[] collect () {
         var cache = read_cache ();
         Usage[] results = {};
-        Thread<Usage>?[] threads = {};
+        bool[] asked = {};
+        var loop = new MainLoop ();
+        int running = 0;
         foreach (var a in Agent.all ()) {
             var binary = a.find ();
             if (binary == null) continue;
@@ -73,17 +79,24 @@ public class Usage : Object {
             if (kept != null && kept.retry_at > now ()) {
                 kept.agent = a;
                 results += kept;
-                threads += null;
+                asked += false;
                 continue;
             }
             var request = new Usage () { agent = a, binary = binary, path = Provision.prepared_path (a) };
             results += request;
-            threads += new Thread<Usage> (a.id, request.check);
+            asked += true;
+            running++;
+            request.check.begin ((source, res) => {
+                var checked = (Usage) source;
+                checked.answer = checked.check.end (res);
+                if (--running == 0) loop.quit ();
+            });
         }
+        if (running > 0) loop.run ();
         for (int i = 0; i < results.length; i++) {
-            if (threads[i] != null) {
+            if (asked[i]) {
                 var a = results[i].agent;
-                results[i] = merge (threads[i].join (), cache.lookup (a.id));
+                results[i] = merge (results[i].answer, cache.lookup (a.id));
                 results[i].agent = a;
                 cache.insert (a.id, results[i]);
             }
@@ -93,14 +106,14 @@ public class Usage : Object {
         return results;
     }
 
-    Usage check () {
+    async Usage check () {
         Usage result;
         switch (agent.id) {
-            case "claude": result = claude (); break;
-            case "codex": result = codex (); break;
-            case "agy": result = antigravity (); break;
-            case "copilot": result = copilot (); break;
-            case "opencode": result = opencode (); break;
+            case "claude": result = yield claude (); break;
+            case "codex": result = yield codex (); break;
+            case "agy": result = yield antigravity (); break;
+            case "copilot": result = yield copilot (); break;
+            case "opencode": result = yield opencode (); break;
             default: result = new Usage.failed ("unsupported", ""); break;
         }
         return result;
@@ -210,7 +223,7 @@ public class Usage : Object {
     }
 
     // A GET with a bearer token. Redirects are not followed, so the token only goes to the address given.
-    static Json.Object? get_json (string url, string token, string? header, string? value, out uint code) {
+    static async Json.Object? get_json (string url, string token, string? header, string? value, out uint code) {
         code = 0;
         var session = new Soup.Session () { timeout = 10, user_agent = "oculus-agent" };
         var message = new Soup.Message ("GET", url);
@@ -220,7 +233,7 @@ public class Usage : Object {
         message.request_headers.append ("Accept", "application/json");
         if (header != null) message.request_headers.append (header, value);
         try {
-            var bytes = session.send_and_read (message);
+            var bytes = yield session.send_and_read_async (message, Priority.DEFAULT, null);
             code = message.status_code;
             if (code != 200 || bytes.get_size () == 0) return null;
             var parser = new Json.Parser ();
@@ -241,7 +254,7 @@ public class Usage : Object {
 
     // ---- Claude Code ----
 
-    Usage claude () {
+    async Usage claude () {
         var dir = Environment.get_variable ("CLAUDE_CONFIG_DIR");
         if (dir == null || dir == "") dir = Path.build_filename (Environment.get_home_dir (), ".claude");
         var oauth = object (read_json (Path.build_filename (dir, ".credentials.json")), "claudeAiOauth");
@@ -257,7 +270,7 @@ public class Usage : Object {
         }
 
         uint code;
-        var data = get_json (address ("https://api.anthropic.com", "/api/oauth/usage"), token, "anthropic-beta", "oauth-2025-04-20", out code);
+        var data = yield get_json (address ("https://api.anthropic.com", "/api/oauth/usage"), token, "anthropic-beta", "oauth-2025-04-20", out code);
         if (data == null) return http_failure (code, "Anthropic");
 
         var result = new Usage ();
@@ -311,7 +324,7 @@ public class Usage : Object {
     // ---- Codex ----
 
     // Codex's own app-server is asked, which handles the sign-in itself
-    Usage codex () {
+    async Usage codex () {
         var home = Environment.get_variable ("CODEX_HOME");
         if (home == null || home == "") home = Path.build_filename (Environment.get_home_dir (), ".codex");
         var auth = read_json (Path.build_filename (home, "auth.json"));
@@ -335,10 +348,10 @@ public class Usage : Object {
             var input = child.get_stdin_pipe ();
             var output = new DataInputStream (child.get_stdout_pipe ());
             send (input, "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"oculus-agent\",\"version\":\"1\"}}}");
-            if (reply (output, 1) != null) {
+            if ((yield reply (output, 1)) != null) {
                 send (input, "{\"method\":\"initialized\",\"params\":{}}");
                 send (input, "{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}");
-                answer = reply (output, 2);
+                answer = yield reply (output, 2);
             }
         } catch (Error e) {
             debug ("Codex app-server: %s", e.message);
@@ -371,9 +384,9 @@ public class Usage : Object {
     }
 
     // The answer with this id, past any notifications; null when the server stops first
-    static Json.Object? reply (DataInputStream output, int id) throws Error {
+    static async Json.Object? reply (DataInputStream output, int id) throws Error {
         string? line;
-        while ((line = output.read_line ()) != null) {
+        while ((line = yield output.read_line_async ()) != null) {
             var message = parse (line);
             double got;
             if (number (message, "id", out got) && (int) got == id && !message.has_member ("method")) return message;
@@ -398,7 +411,7 @@ public class Usage : Object {
     // ---- Antigravity ----
 
     // agy's own /usage command is run, which handles the sign-in itself
-    Usage antigravity () {
+    async Usage antigravity () {
         string output, errors;
         int exit;
         try {
@@ -410,7 +423,7 @@ public class Usage : Object {
             launcher.setenv ("PATH", shadow + ":" + path, true);
             launcher.setenv ("BROWSER", "/usr/bin/true", true);
             var child = spawn_argv (launcher, { "timeout", "30", binary, "-p", "/usage", "--output-format", "json", "--log-file", "/dev/null" });
-            child.communicate_utf8 (null, null, out output, out errors);
+            yield child.communicate_utf8_async (null, null, out output, out errors);
             exit = child.get_if_exited () ? child.get_exit_status () : 1;
         } catch (Error e) {
             return new Usage.failed ("unavailable", e.message);
@@ -475,7 +488,7 @@ public class Usage : Object {
 
     // ---- GitHub Copilot ----
 
-    static string github_token () {
+    static async string github_token () {
         foreach (var name in new string[] { "COPILOT_QUOTA_TOKEN", "GH_TOKEN", "GITHUB_TOKEN" }) {
             var value = Environment.get_variable (name);
             if (value != null && value.strip () != "") return value.strip ();
@@ -484,18 +497,18 @@ public class Usage : Object {
             var launcher = new SubprocessLauncher (SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_SILENCE);
             var child = spawn_argv (launcher, { "timeout", "10", "gh", "auth", "token", "--hostname", "github.com" });
             string output;
-            child.communicate_utf8 (null, null, out output, null);
+            yield child.communicate_utf8_async (null, null, out output, null);
             return child.get_successful () ? output.strip () : "";
         } catch (Error e) {
             return "";
         }
     }
 
-    Usage copilot () {
-        var token = github_token ();
+    async Usage copilot () {
+        var token = yield github_token ();
         if (token == "") return new Usage.failed ("signed-out", "No GitHub token. Sign in with: gh auth login");
         uint code;
-        var data = get_json (address ("https://api.github.com", "/copilot_internal/user"), token, null, null, out code);
+        var data = yield get_json (address ("https://api.github.com", "/copilot_internal/user"), token, null, null, out code);
         if (data == null) return http_failure (code, "GitHub");
         var snapshot = object (object (data, "quota_snapshots"), "premium_interactions");
         if (snapshot == null) return new Usage.failed ("unsupported", "This account has no Copilot allowance.");
@@ -537,11 +550,11 @@ public class Usage : Object {
         return "";
     }
 
-    Usage opencode () {
+    async Usage opencode () {
         var key = opencode_key ();
         if (key == "") return new Usage.failed ("unsupported", "No OpenCode Go plan.");
         uint code;
-        var data = get_json (address ("https://opencode.ai", "/zen/go/v1/usage"), key, null, null, out code);
+        var data = yield get_json (address ("https://opencode.ai", "/zen/go/v1/usage"), key, null, null, out code);
         // A key with no Go plan behind it
         if (code == 403) return new Usage.failed ("unsupported", "No OpenCode Go plan.");
         if (data == null) return http_failure (code, "OpenCode");

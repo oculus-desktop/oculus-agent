@@ -41,3 +41,13 @@ cabinet_test = executable(
     build_by_default: false
 )
 test('cabinet', cabinet_test, protocol: 'tap')
+
+usage_test = executable(
+    'usage-test',
+    'tests/usage-test.vala', 'src/Usage.vala', 'src/Provision.vala', 'src/Agents.vala', 'src/Spawn.vala',
+    include_directories: include_directories('src'),
+    dependencies: deps,
+    build_by_default: false
+)
+test('usage', usage_test, protocol: 'tap', timeout: 120,
+     env: ['USAGE_TEST_CATALOG=' + meson.project_source_root() / 'data' / 'agents.json'])
