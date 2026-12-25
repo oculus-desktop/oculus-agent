@@ -303,4 +303,113 @@ done
 $bin --url "http://cabinet?dir=$work/home/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another scheme"
 $bin --url "oculus-agent://evil?dir=$work/home/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another host"
 
+# Usage limits. Every vendor is stood in for: an HTTP server on this computer, and agents that answer as the real ones do.
+export XDG_CACHE_HOME=$work/cache XDG_DATA_HOME=$work/data CLAUDE_CONFIG_DIR=$work/claude CODEX_HOME=$work/codex GH_TOKEN=gh-test
+unset OPENCODE_API_KEY OPENCODE_GO_API_KEY COPILOT_QUOTA_TOKEN GITHUB_TOKEN CODEX_ACCESS_TOKEN
+rm -f $work/bin/goose $work/bin/qwen $work/bin/node
+mkdir -p $CLAUDE_CONFIG_DIR $CODEX_HOME $XDG_DATA_HOME/opencode
+future=$(( ($(date +%s) + 3600) * 1000 ))
+claude_signin() { echo '{"claudeAiOauth":{"accessToken":"claude-token","expiresAt":'$1',"subscriptionType":"max","rateLimitTier":"default_claude_max_20x"}}' > $CLAUDE_CONFIG_DIR/.credentials.json; }
+claude_signin $future
+echo '{"tokens":{"access_token":"x"}}' > $CODEX_HOME/auth.json
+echo '{"opencode-go":{"type":"api","key":"go-key"}}' > $XDG_DATA_HOME/opencode/auth.json
+
+cat > $work/vendors.py <<VENDORS
+import http.server, json, os
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        open("$work/http.log", "a").write("%s %s %s\n" % (self.path, self.headers.get("Authorization"), self.headers.get("anthropic-beta")))
+        code = 200
+        if os.path.exists("$work/http-status"): code = int(open("$work/http-status").read())
+        if self.path == "/api/oauth/usage":
+            body = {"five_hour": {"utilization": 42, "resets_at": "2099-01-01T10:00:00.5+00:00"}, "seven_day": {"utilization": 0.6, "resets_at": "2099-01-05T00:00:00Z"},
+                    "limits": [{"kind": "weekly_scoped", "percent": 10, "resets_at": None, "scope": {"model": {"display_name": "Fable"}}}]}
+        elif self.path == "/copilot_internal/user":
+            body = {"copilot_plan": "pro", "quota_reset_date_utc": "2099-02-01T00:00:00Z", "quota_snapshots": {"premium_interactions": {"entitlement": 300, "remaining": 225}}}
+        else:
+            body = {"usage": {"rolling": {"percent": 5, "resetInSec": 600}, "weekly": {"percent": 50}, "monthly": {"percent": 1, "status": "rate-limited"}}}
+        data = json.dumps(body).encode() if code == 200 else b""
+        self.send_response(code)
+        if code == 302: self.send_header("Location", "/elsewhere")
+        self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+open("$work/port", "w").write(str(s.server_port)); s.serve_forever()
+VENDORS
+python3 $work/vendors.py &
+for i in $(seq 50); do [ -s $work/port ] && break; sleep 0.1; done
+[ -s $work/port ] || fail "the stand-in vendors did not start"
+export OCULUS_AGENT_USAGE_BASE=http://127.0.0.1:$(cat $work/port)
+
+cat > $work/fakecodex <<'CODEX'
+#!/bin/bash
+[ "$*" = "-s read-only -a on-request app-server" ] || exit 2
+read line; echo '{"method":"note","params":{}}'; echo '{"id":1,"result":{}}'
+read line; read line
+echo '{"id":2,"result":{"rateLimitsByLimitId":{"codex":{"planType":"plus","primary":{"usedPercent":8,"windowDurationMins":300,"resetsAt":4070000000},"secondary":{"usedPercent":21,"windowDurationMins":10080,"resetsAt":4070500000}}}}}'
+CODEX
+cat > $work/fakeagy <<'AGY'
+#!/bin/bash
+[ "$1 $2" = "-p /usage" ] || exit 2
+cat <<'JSON'
+{"status":"SUCCESS","command":{"data":{"groups":[
+ {"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":0.7,"resetTime":"2099-01-04T00:00:00Z"},{"window":"5h","resetTime":"2099-01-01T00:00:00Z"}]},
+ {"displayName":"Claude and GPT models","buckets":[{"window":"5h","remainingFraction":1}]}]}}}
+JSON
+AGY
+chmod +x $work/fakecodex $work/fakeagy
+export OCULUS_AGENT_CODEX_BINARY=$work/fakecodex OCULUS_AGENT_AGY_BINARY=$work/fakeagy OCULUS_AGENT_COPILOT_BINARY=$work/fakeagent OCULUS_AGENT_GEMINI_BINARY=$work/fakeagent
+
+check() { echo "$1" | python3 -c '
+import json, sys
+a = {x["id"]: x for x in json.load(sys.stdin)}
+def w(i): return [(l["window"], l["name"], round(l["percent"], 3)) for l in a[i]["limits"]]
+'"$2" || fail "$3: $1"; }
+
+out=$($bin --installed --json) || fail "--installed failed"
+check "$out" 'assert sorted(a) == ["agy", "claude", "codex", "copilot", "gemini", "opencode"], sorted(a); assert "status" not in a["claude"]' "installed list"
+[ ! -e $work/http.log ] || fail "--installed asked a vendor"
+
+usage=$($bin --usage --json) || fail "--usage failed"
+check "$usage" '
+assert w("claude") == [("5h", "", 0.42), ("week", "", 0.006), ("week", "Fable", 0.1)], w("claude")
+assert a["claude"]["plan"] == "Max 20x" and a["claude"]["status"] == "ok"
+assert w("codex") == [("5h", "", 0.08), ("week", "", 0.21)] and a["codex"]["plan"] == "Plus", a["codex"]
+assert w("agy") == [("5h", "", 1.0), ("week", "", 0.3)], w("agy")
+assert w("copilot") == [("month", "", 0.25)], w("copilot")
+assert w("opencode") == [("5h", "", 0.05), ("week", "", 0.5), ("month", "", 1.0)], w("opencode")
+assert a["gemini"]["status"] == "unsupported" and not a["gemini"]["limits"]
+' "usage"
+grep -qx "/api/oauth/usage Bearer claude-token oauth-2025-04-20" $work/http.log || fail "claude request wrong: $(cat $work/http.log)"
+[ "$(stat -c %a $XDG_CACHE_HOME/oculus-agent/usage.json)" = 600 ] || fail "cache readable by others"
+grep -q "claude-token\|go-key\|gh-test" $XDG_CACHE_HOME/oculus-agent/usage.json && fail "a token was kept in the cache"
+# Asked again within a minute, nothing is asked of anyone
+: > $work/http.log; $bin --usage --json >/dev/null; [ ! -s $work/http.log ] || fail "asked again at once: $(cat $work/http.log)"
+
+# A check that fails keeps the last numbers, marked as old
+again() { sed -i 's/"retry_at" *: *[0-9]*/"retry_at":0/g' $XDG_CACHE_HOME/oculus-agent/usage.json; }
+echo 429 > $work/http-status; again
+check "$($bin --usage --json)" 'assert a["claude"]["status"] == "unavailable" and a["claude"]["stale"] and len(w("claude")) == 3, a["claude"]' "429"
+echo 302 > $work/http-status; again; : > $work/http.log
+check "$($bin --usage --json)" 'assert a["claude"]["status"] == "unavailable", a["claude"]' "redirect"
+grep -q elsewhere $work/http.log && fail "a redirect was followed with the token"
+echo 401 > $work/http-status; again
+check "$($bin --usage --json)" 'assert a["claude"]["status"] == "signed-out" and not w("claude"), a["claude"]' "401"
+rm $work/http-status; again
+$bin --usage --json >/dev/null
+# The plan's own name wins over the one made from the sign-in
+echo '{"oauthAccount":{"planDisplayName":"Ultra"}}' > $CLAUDE_CONFIG_DIR/.claude.json; again
+check "$($bin --usage --json)" 'assert a["claude"]["plan"] == "Ultra", a["claude"]' "plan name"
+rm $CLAUDE_CONFIG_DIR/.claude.json; again
+# An expired sign-in is left for Claude Code to renew, and nothing is sent
+claude_signin 1000; before=$(md5sum $CLAUDE_CONFIG_DIR/.credentials.json); again; : > $work/http.log
+check "$($bin --usage --json)" 'assert a["claude"]["status"] == "paused" and a["claude"]["stale"] and w("claude"), a["claude"]' "expired"
+grep -q oauth/usage $work/http.log && fail "an expired token was sent"
+[ "$(md5sum $CLAUDE_CONFIG_DIR/.credentials.json)" = "$before" ] || fail "the credentials were written"
+rm $CLAUDE_CONFIG_DIR/.credentials.json $CODEX_HOME/auth.json; again
+check "$($bin --usage --json)" 'assert a["claude"]["status"] == "signed-out" and a["codex"]["status"] == "signed-out"' "no sign-in"
+echo '{"auth_mode":"apikey","OPENAI_API_KEY":"sk"}' > $CODEX_HOME/auth.json; again
+check "$($bin --usage --json)" 'assert a["codex"]["status"] == "unsupported"' "api key"
+out=$(OCULUS_AGENT_AI_ENABLED=0 $bin --usage --json 2>&1) && fail "usage read with AI off: $out"
+
 echo OK

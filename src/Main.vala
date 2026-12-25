@@ -6,6 +6,8 @@ static bool opt_no_snapshot = false;
 static bool opt_local = false;
 static bool opt_list = false;
 static bool opt_json = false;
+static bool opt_installed = false;
+static bool opt_usage = false;
 static bool opt_install = false;
 static bool opt_login = false;
 static bool opt_device = false;
@@ -29,7 +31,9 @@ const OptionEntry[] OPTIONS = {
     { "undo", 0, 0, OptionArg.NONE, ref opt_undo, "Put back the folder the last session that ran without asking worked in, as it was before (Strata keeps what is there now)", null },
     { "undo-home", 0, 0, OptionArg.NONE, ref opt_undo_home, "With --undo, put back the whole home folder, not only that session's folder", null },
     { "list", 0, 0, OptionArg.NONE, ref opt_list, "List the agents, whether they are installed and signed in, and whether they can use the models on this computer", null },
-    { "json", 0, 0, OptionArg.NONE, ref opt_json, "With --list, print JSON", null },
+    { "json", 0, 0, OptionArg.NONE, ref opt_json, "With --list, --installed or --usage, print JSON", null },
+    { "installed", 0, 0, OptionArg.NONE, ref opt_installed, "List only the installed agents, without checking their sign-in", null },
+    { "usage", 0, 0, OptionArg.NONE, ref opt_usage, "Say how much of its usage limits each installed agent has used", null },
     { "install", 0, 0, OptionArg.NONE, ref opt_install, "Install the agent with mise, then sign in", null },
     { "login", 0, 0, OptionArg.NONE, ref opt_login, "Sign in to the agent", null },
     { "device", 0, 0, OptionArg.NONE, ref opt_device, "With --login, sign in with a code to type on another device, for a computer without a browser", null },
@@ -84,6 +88,44 @@ int ensure_ready (Agent agent) {
     return 0;
 }
 
+// The installed agents, with their usage limits when asked for
+void print_agents (bool with_usage) {
+    Usage[] usage = {};
+    Agent[] agents = {};
+    if (with_usage) {
+        usage = Usage.collect ();
+        foreach (var u in usage) agents += u.agent;
+    } else {
+        foreach (var a in Agent.all ()) if (a.find () != null) agents += a;
+    }
+    var list = new Json.Builder ();
+    list.begin_array ();
+    for (int i = 0; i < agents.length; i++) {
+        if (!opt_json) {
+            var line = new StringBuilder ("%s\t%s".printf (agents[i].id, agents[i].name));
+            if (with_usage) {
+                line.append ("\t" + usage[i].status);
+                for (int j = 0; j < usage[i].limits.length; j++) {
+                    var l = usage[i].limits[j];
+                    line.append ("\t%s%s %.0f%%".printf (l.name == "" ? "" : l.name + " ", l.window, l.percent * 100));
+                }
+            }
+            print ("%s\n", line.str);
+            continue;
+        }
+        list.begin_object ();
+        list.set_member_name ("id").add_string_value (agents[i].id);
+        list.set_member_name ("name").add_string_value (agents[i].name);
+        if (with_usage) usage[i].write (list);
+        list.end_object ();
+    }
+    list.end_array ();
+    if (opt_json) {
+        var gen = new Json.Generator () { root = list.get_root () };
+        print ("%s\n", gen.to_data (null));
+    }
+}
+
 int main (string[] args) {
     var ctx = new OptionContext ("- run a coding agent");
     ctx.add_main_entries (OPTIONS, null);
@@ -126,6 +168,11 @@ int main (string[] args) {
             stderr.printf ("Could not restore %s: %s\n", target, e.message);
             return 1;
         }
+        return 0;
+    }
+
+    if (opt_installed || opt_usage) {
+        print_agents (opt_usage);
         return 0;
     }
 

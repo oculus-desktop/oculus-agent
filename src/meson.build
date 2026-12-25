@@ -8,6 +8,7 @@ executable(
     'Session.vala',
     'Snapshot.vala',
     'Spawn.vala',
+    'Usage.vala',
     'Main.vala',
     dependencies: deps,
     install: true

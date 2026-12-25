@@ -5,8 +5,16 @@ ADR 0041. Written in Vala.
 
     oculus-agent [--agent ID] [--auto] [--no-snapshot] [--local] [-- AGENT ARGS]
     oculus-agent --list [--json]
+    oculus-agent --installed | --usage [--json]
     oculus-agent --install | --login [--device] | --status  [--agent ID]
     oculus-agent --undo [--undo-home]
+
+- **`--usage`** says how much of its limits each installed agent has used (5-hour, weekly, monthly, per model, as the
+  vendor reports them), for the panel. Claude Code, Copilot and an OpenCode Go plan are asked with the sign-in they
+  stored, which is read only and sent only to that vendor; Codex and Antigravity are asked through their own commands.
+  These vendor interfaces are mostly undocumented. Answers are reused for a minute and kept in
+  `$XDG_CACHE_HOME/oculus-agent/usage.json` (no tokens); after a failed check the last numbers are marked stale.
+  Gemini CLI, Qwen Code and Goose have no limits to read. `--installed` only lists what is installed, which is cheap.
 
 - **The agents** are listed in `data/agents.json` (installed to `/usr/share/oculus-agent/agents.json`): the mise tool that
   installs each, its sign-in command and the command that says whether it is signed in, the flags that make it run

@@ -36,7 +36,10 @@ public class Provision : Object {
         var found = Environment.find_program_in_path (binary);
         if (found != null) return found;
         var shim = Path.build_filename (mise_data (), "shims", binary);
-        return FileUtils.test (shim, FileTest.IS_EXECUTABLE) ? shim : null;
+        if (FileUtils.test (shim, FileTest.IS_EXECUTABLE)) return shim;
+        // Where some agents' own installers put them, which the panel's PATH may not have
+        var local = Path.build_filename (Environment.get_home_dir (), ".local", "bin", binary);
+        return FileUtils.test (local, FileTest.IS_EXECUTABLE) ? local : null;
     }
 
     // What mise itself has installed
