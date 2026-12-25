@@ -21,6 +21,26 @@
           "--dangerously-skip-permissions"
         ]
       },
+      "ask": {
+        "vendor": "Anthropic",
+        "args": [
+          "-p",
+          "--model",
+          "haiku",
+          "--system-prompt",
+          "{system}",
+          "--tools",
+          "",
+          "--strict-mcp-config",
+          "--disable-slash-commands",
+          "--safe-mode",
+          "--no-session-persistence"
+        ],
+        "input": "prompt",
+        "hosts": [
+          "api.anthropic.com"
+        ]
+      },
       "prompt": [
         "{prompt}"
       ],
@@ -77,6 +97,58 @@
           "never"
         ]
       },
+      "ask": {
+        "vendor": "OpenAI",
+        "args": [
+          "exec",
+          "--ephemeral",
+          "--skip-git-repo-check",
+          "--sandbox",
+          "read-only",
+          "--ignore-user-config",
+          "--ignore-rules",
+          "-c",
+          "web_search=\"disabled\"",
+          "--disable",
+          "shell_tool",
+          "--disable",
+          "unified_exec",
+          "--disable",
+          "browser_use",
+          "--disable",
+          "browser_use_external",
+          "--disable",
+          "browser_use_full_cdp_access",
+          "--disable",
+          "in_app_browser",
+          "--disable",
+          "computer_use",
+          "--disable",
+          "image_generation",
+          "--disable",
+          "view_image",
+          "--disable",
+          "apps",
+          "--disable",
+          "plugins",
+          "--disable",
+          "remote_plugin",
+          "--disable",
+          "hooks",
+          "--disable",
+          "multi_agent",
+          "--disable",
+          "tool_suggest",
+          "--disable",
+          "sleep_tool",
+          "-"
+        ],
+        "input": "combined",
+        "hosts": [
+          "chatgpt.com",
+          "api.openai.com"
+        ]
+      },
       "prompt": [
         "{prompt}"
       ],
@@ -117,6 +189,29 @@
       "auto": {
         "args": [
           "--dangerously-skip-permissions"
+        ]
+      },
+      "ask": {
+        "vendor": "Google",
+        "args": [
+          "-p",
+          "",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--print-timeout",
+          "90s",
+          "--settings",
+          "{\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}",
+          "--disable-slash-commands"
+        ],
+        "input": "agy",
+        "hosts": [
+          "cloudcode-pa.googleapis.com",
+          "daily-cloudcode-pa.googleapis.com",
+          "oauth2.googleapis.com",
+          "www.googleapis.com"
         ]
       },
       "prompt": [

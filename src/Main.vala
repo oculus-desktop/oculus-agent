@@ -18,6 +18,8 @@ static bool opt_yes = false;
 static bool opt_cloud = false;
 static bool opt_undo = false;
 static bool opt_undo_home = false;
+static bool opt_ask = false;
+static bool opt_ask_info = false;
 static string? opt_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
@@ -38,6 +40,8 @@ const OptionEntry[] OPTIONS = {
     { "login", 0, 0, OptionArg.NONE, ref opt_login, "Sign in to the agent", null },
     { "device", 0, 0, OptionArg.NONE, ref opt_device, "With --login, sign in with a code to type on another device, for a computer without a browser", null },
     { "status", 0, 0, OptionArg.NONE, ref opt_status, "Say whether the agent is installed and signed in", null },
+    { "ask", 0, 0, OptionArg.NONE, ref opt_ask, "Read {\"system\",\"prompt\"} from standard input and print one answer. The agent gets no tools and is shut in a sandbox", null },
+    { "ask-info", 0, 0, OptionArg.NONE, ref opt_ask_info, "Say as JSON whether the agent can be used with --ask, and who it sends the text to", null },
     { "offer", 0, 0, OptionArg.NONE, ref opt_offer, "For a shell that did not find the agent's command: offer to install it and sign in (silent when AI is off)", null },
     { "path", 0, 0, OptionArg.NONE, ref opt_path, "Print where the agent's program is, or exit 1", null },
     { "yes", 0, 0, OptionArg.NONE, ref opt_yes, "Answer yes to the install and sign-in questions", null },
@@ -127,6 +131,9 @@ void print_agents (bool with_usage) {
 }
 
 int main (string[] args) {
+    // Inside the sandbox --ask starts itself again like this; there are no settings or home there
+    if (args.length == 2 && args[1] == "--ask-inner") return Ask.inner ();
+
     var ctx = new OptionContext ("- run a coding agent");
     ctx.add_main_entries (OPTIONS, null);
     try {
@@ -206,6 +213,8 @@ int main (string[] args) {
 
     var settings = open_settings ();
     var id = opt_agent ?? (settings != null ? settings.get_string ("default-agent") : "claude");
+    if (opt_ask_info) return Ask.info (id);
+    if (opt_ask) return Ask.run (id);
     var agent = Agent.lookup (id);
     if (agent == null) {
         if (opt_offer || opt_path) return 127;

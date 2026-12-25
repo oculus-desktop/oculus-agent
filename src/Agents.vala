@@ -22,6 +22,18 @@ public class LocalSetup : Object {
     public HashTable<string, string> isolate_seed = new HashTable<string, string> (str_hash, str_equal);
 }
 
+// How an agent answers one prompt with no tools (see Ask.vala)
+public class AskSetup : Object {
+    // Who the text is sent to, named to the person before they allow it
+    public string vendor;
+    // {system} is replaced by the instructions
+    public string[] args = {};
+    // What goes on standard input: "prompt", "combined" (instructions then prompt) or "agy" (its JSON line)
+    public string input;
+    // The only hosts the sandbox can reach
+    public string[] hosts = {};
+}
+
 // A coding agent the launcher knows about, read from agents.json.
 public class Agent : Object {
     public string id;
@@ -45,6 +57,8 @@ public class Agent : Object {
     public string[]? prompt_args = null;
 
     public LocalSetup local = new LocalSetup ();
+    // null when the agent cannot be run that way safely
+    public AskSetup? ask = null;
 
     public bool can_run_without_asking {
         get { return auto_args != null || auto_env.size () > 0; }
@@ -128,6 +142,15 @@ public class Catalog : Object {
                     fill (agent.auto_env, auto, "env");
                 }
                 if (o.has_member ("prompt")) agent.prompt_args = strings (o, "prompt");
+                if (o.has_member ("ask")) {
+                    var ask = o.get_object_member ("ask");
+                    agent.ask = new AskSetup () {
+                        vendor = ask.get_string_member ("vendor"),
+                        args = strings (ask, "args"),
+                        input = ask.get_string_member ("input"),
+                        hosts = strings (ask, "hosts")
+                    };
+                }
                 if (o.has_member ("local")) {
                     var local = o.get_object_member ("local");
                     agent.local.verified = local.has_member ("verified") && local.get_boolean_member ("verified");

@@ -61,3 +61,17 @@ Verified against Strata's real helper on btrfs in a VM (create, restore, undo of
 launcher, a person's own edits). Codex's flags were checked against codex-cli 0.180.0 (`--help` and parsing). Not verified: the Strata manager service with polkit; running inside the Terminal app.
 
     meson setup build && ninja -C build && meson test -C build
+
+## Asking an agent from a program
+
+`oculus-agent --ask` reads `{"system": "...", "prompt": "..."}` from standard input and prints one answer from the default
+agent (`--agent` picks another). `oculus-agent --ask-info` says as JSON which agent that is, who it sends the text to and
+whether it can be used here. Asking the person first is the caller's job.
+
+The prompt may carry text other people wrote, so the agent is run with its tools turned off, inside a bubblewrap sandbox
+with an empty home whose only network is a proxy to the vendor's hosts, and with the refresh token removed from its
+sign-in. Renewing the sign-in happens outside, by the agent, with a fixed prompt. Antigravity keeps its sign-in in the
+keyring, so the sandbox gets a stand-in keyring holding that one entry. This works for Claude Code, Codex and
+Antigravity (`"ask"` in `data/agents.json`). Supervised accounts are refused.
+
+Exit status: 0 answered, 3 not possible here, 4 tried and failed. `OCULUS_AGENT_DEBUG=1` shows what the agent prints.
