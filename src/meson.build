@@ -7,6 +7,7 @@ executable(
     'Cabinet.vala',
     'Session.vala',
     'Snapshot.vala',
+    'SnapshotGate.vala',
     'Spawn.vala',
     'Ask.vala',
     'AskProxy.vala',

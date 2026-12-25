@@ -1,16 +1,43 @@
 namespace OculusAgent {
 
 // Strata takes the snapshot, so a session that ran without asking can be undone. The first one asks for the
-// password, as any snapshot does.
+// password, as any snapshot does. Strata's service answers only Strata, so the calls go to the app, which passes
+// them on (it is started for them).
 public class Snapshot {
-    const string NAME = "com.oculusdesktop.Services.com.oculusdesktop.strata.manager";
-    const string PATH = "/com/oculusdesktop/Strata";
-    const string IFACE = "com.oculusdesktop.Strata";
+    const string NAME = "com.oculusdesktop.strata";
+    const string PATH = "/com/oculusdesktop/strata/Snapshots";
+    const string IFACE = "com.oculusdesktop.strata.Snapshots";
+
+    static string bus_name () {
+        return Environment.get_variable ("OCULUS_AGENT_STRATA_NAME") ?? NAME;
+    }
+
+    // Whether Strata can be asked: it is running, or the bus can start it
+    public static bool available () throws Error {
+        var bus = Bus.get_sync (BusType.SESSION);
+        if (reachable (bus)) return true;
+        // It may have been installed since the bus last looked
+        bus.call_sync ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReloadConfig", null,
+                       null, DBusCallFlags.NONE, -1);
+        return reachable (bus);
+    }
+
+    static bool reachable (DBusConnection bus) throws Error {
+        var owned = bus.call_sync ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                   "NameHasOwner", new Variant ("(s)", bus_name ()), new VariantType ("(b)"),
+                                   DBusCallFlags.NONE, -1);
+        if (owned.get_child_value (0).get_boolean ()) return true;
+        var reply = bus.call_sync ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                   "ListActivatableNames", null, new VariantType ("(as)"), DBusCallFlags.NONE, -1);
+        foreach (var name in reply.get_child_value (0).get_strv ()) {
+            if (name == bus_name ()) return true;
+        }
+        return false;
+    }
 
     public static string? take (string comment) throws Error {
-        var name = Environment.get_variable ("OCULUS_AGENT_STRATA_NAME") ?? NAME;
         var bus = Bus.get_sync (BusType.SESSION);
-        var reply = bus.call_sync (name, PATH, IFACE, "CreateSnapshot", new Variant ("(s)", comment),
+        var reply = bus.call_sync (bus_name (), PATH, IFACE, "CreateSnapshot", new Variant ("(s)", comment),
                                    new VariantType ("(s)"), DBusCallFlags.NONE, 120000);
         string snapshot;
         reply.get ("(s)", out snapshot);
@@ -20,9 +47,8 @@ public class Snapshot {
     // What Strata keeps in place of what was there, or "" when nothing was in the way. Strata takes a path inside the
     // home folder (no leading slash, never the home itself), so callers go through undo ().
     static string restore (string snapshot, string path) throws Error {
-        var name = Environment.get_variable ("OCULUS_AGENT_STRATA_NAME") ?? NAME;
         var bus = Bus.get_sync (BusType.SESSION);
-        var reply = bus.call_sync (name, PATH, IFACE, "Restore", new Variant ("(ss)", snapshot, path),
+        var reply = bus.call_sync (bus_name (), PATH, IFACE, "Restore", new Variant ("(ss)", snapshot, path),
                                    new VariantType ("(s)"), DBusCallFlags.NONE, 120000);
         string kept;
         reply.get ("(s)", out kept);
@@ -31,9 +57,8 @@ public class Snapshot {
 
     // The part of the snapshot's top level that is not as it was, as names
     static string[] changed_at_top (string snapshot) throws Error {
-        var name = Environment.get_variable ("OCULUS_AGENT_STRATA_NAME") ?? NAME;
         var bus = Bus.get_sync (BusType.SESSION);
-        var reply = bus.call_sync (name, PATH, IFACE, "ListDirectory", new Variant ("(ss)", snapshot, ""),
+        var reply = bus.call_sync (bus_name (), PATH, IFACE, "ListDirectory", new Variant ("(ss)", snapshot, ""),
                                    new VariantType ("(s)"), DBusCallFlags.NONE, 120000);
         string json;
         reply.get ("(s)", out json);

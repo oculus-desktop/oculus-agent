@@ -40,9 +40,11 @@ ADR 0041. Written in Vala.
   their real sign-ins; Copilot, OpenCode, Qwen Code and Goose are set up from their documentation and say "not tested".
 - **`--auto`** runs the agent without asking for approval (`--dangerously-skip-permissions` for Claude Code,
   `--sandbox workspace-write --ask-for-approval never` for Codex, which dropped `--full-auto`; OpenCode has no such flag and refuses). Before it starts, Strata takes a snapshot of the home
-  folder (`CreateSnapshot` on its service); the first one asks for the password. If the snapshot cannot be taken the
-  agent is **not** started, unless `--no-snapshot` is passed. When the session ends, the snapshot to restore from is
-  printed. The setting `snapshot-before-auto` (default on) controls this.
+  folder (`CreateSnapshot`); the first one asks for the password. Strata's service answers only Strata's own app, so
+  the launcher asks the app (`com.oculusdesktop.strata.Snapshots`), which passes it on. If Strata is missing or too
+  old, a launcher in a terminal offers to open it in Software and waits. Without a snapshot, `--auto` does **not** start
+  the agent (unless `--no-snapshot` is passed), and a Cabinet link starts it asking for approval instead. When the
+  session ends, the snapshot to restore from is printed. The setting `snapshot-before-auto` (default on) controls this.
 - **`--undo`** puts back the folder the last session that ran without asking worked in, from that session's
   snapshot, through Strata's `Restore` (which keeps what was there under a "before restore" name, so an undo can itself
   be undone; the record is forgotten after a successful undo). Strata only snapshots the home, so `--auto` refuses to start in a folder outside it (pass `--no-snapshot` to go ahead
@@ -60,7 +62,7 @@ ADR 0041. Written in Vala.
   link and writes it again before Terminal types it into a shell.
 
 Verified against Strata's real helper on btrfs in a VM (create, restore, undo of a folder and of the home, a killed
-launcher, a person's own edits). Codex's flags were checked against codex-cli 0.180.0 (`--help` and parsing). Not verified: the Strata manager service with polkit; running inside the Terminal app.
+launcher, a person's own edits). Codex's flags were checked against codex-cli 0.180.0 (`--help` and parsing). Not verified: the calls through the Strata app with its real service and polkit; running inside the Terminal app.
 
     meson setup build && ninja -C build && meson test -C build
 

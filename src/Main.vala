@@ -284,7 +284,7 @@ int main (string[] args) {
     string? first_prompt = null;
     if (opt_url != null) {
         // From the Cabinet app, which cannot start programs itself. It names a game's folder; the agent works only there,
-        // and always after a snapshot when it can run without asking.
+        // and runs without asking only after a snapshot (unless the person turned that off).
         string? dir = Cabinet.folder_from_url (opt_url);
         if (dir == null) {
             stderr.printf ("Not a request this launcher accepts: %s\n", opt_url);
@@ -308,23 +308,18 @@ int main (string[] args) {
         }
         var want_snapshot = !opt_no_snapshot && (settings == null || settings.get_boolean ("snapshot-before-auto"));
         if (want_snapshot) {
-            if (Snapshot.inside_home (Environment.get_current_dir ()) == null) {
-                stderr.printf ("%s is outside your home folder, and snapshots only cover the home, so %s was not started without asking.\n", Environment.get_current_dir (), agent.name);
-                stderr.printf ("Run it without --auto, or pass --no-snapshot to go ahead with nothing to go back to.\n");
-                return 1;
-            }
-            try {
-                snapshot = Snapshot.take ("Before a %s session".printf (agent.name));
+            var gate = new SnapshotGate (new SnapshotPerson (), agent.name, opt_url != null);
+            var outcome = gate.enter (Environment.get_current_dir (), out snapshot);
+            if (outcome == SnapshotGate.Outcome.REFUSE) return 1;
+            if (outcome == SnapshotGate.Outcome.ASK) {
+                opt_auto = false;
+            } else {
                 stderr.printf ("Took snapshot %s. If the session goes wrong, restore from it in Strata.\n", snapshot);
                 // Recorded now, not when the session ends: if this launcher is killed, --undo still knows where to go back to
                 Snapshot.remember (snapshot, Environment.get_current_dir ());
-            } catch (Error e) {
-                stderr.printf ("Could not take a snapshot, so %s was not started without asking: %s\n", agent.name, e.message);
-                stderr.printf ("Run it without --auto, or pass --no-snapshot to go ahead with nothing to go back to.\n");
-                return 1;
             }
         }
-        if (agent.auto_args != null) foreach (var flag in agent.auto_args) argv.add (flag);
+        if (opt_auto && agent.auto_args != null) foreach (var flag in agent.auto_args) argv.add (flag);
     }
     if (first_prompt != null) {
         if (agent.prompt_args == null) {

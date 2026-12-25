@@ -16,7 +16,7 @@ fail() { echo "FAIL: $1"; exit 1; }
 cat > $work/strata.py <<PY
 import sys
 from gi.repository import Gio, GLib
-XML = '<node><interface name="com.oculusdesktop.Strata"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="ListDirectory"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="Restore"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
+XML = '<node><interface name="com.oculusdesktop.strata.Snapshots"><method name="CreateSnapshot"><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="ListDirectory"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="Restore"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method></interface></node>'
 def call(conn, sender, path, iface, method, params, inv):
     if "$work/strata-fails":
         pass
@@ -31,7 +31,7 @@ def call(conn, sender, path, iface, method, params, inv):
     open("$work/strata.log", "a").write(params.unpack()[0] + "\n")
     inv.return_value(GLib.Variant("(s)", ("snap-1",)))
 def acquired(conn, name):
-    conn.register_object("/com/oculusdesktop/Strata", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
+    conn.register_object("/com/oculusdesktop/strata/Snapshots", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
 Gio.bus_own_name(Gio.BusType.SESSION, "test.Strata", Gio.BusNameOwnerFlags.NONE, acquired, None, None)
 GLib.MainLoop().run()
 PY
@@ -143,9 +143,22 @@ touch $work/strata-fails
 out=$($bin --auto 2>&1) && fail "agent started although the snapshot failed: $out"
 echo "$out" | grep -q "ARGS:" && fail "agent ran: $out"
 echo "$out" | grep -q "no-snapshot" || fail "no way forward offered: $out"
+# From a Cabinet link it starts all the same, asking before it acts
+mkdir -p $HOME/Cabinet/snake
+out=$(OCULUS_AGENT_CABINET_DIR=$HOME/Cabinet $bin --url "oculus-agent://cabinet?dir=$HOME/Cabinet/snake" 2>&1) || fail "cabinet run after a failed snapshot did not start: $out"
+echo "$out" | grep -q "ARGS:Read GAME.md" || fail "cabinet run without a snapshot was not asking: $out"
 out=$($bin --auto --no-snapshot 2>&1) || fail "--no-snapshot run failed: $out"
 echo "$out" | grep -q "ARGS:--dangerously-skip-permissions" || fail "no-snapshot auto run did not start: $out"
 rm $work/strata-fails
+
+# With no Strata to be found, the same: a link starts it asking, --auto refuses. Nothing is offered without a terminal
+export OCULUS_AGENT_STRATA_NAME=test.Missing
+out=$(OCULUS_AGENT_CABINET_DIR=$HOME/Cabinet $bin --url "oculus-agent://cabinet?dir=$HOME/Cabinet/snake" 2>&1 < /dev/null) || fail "cabinet run without Strata did not start: $out"
+echo "$out" | grep -q "ARGS:Read GAME.md" || fail "cabinet run without Strata was not asking: $out"
+echo "$out" | grep -q "not installed" || fail "Strata not named: $out"
+out=$($bin --auto 2>&1 < /dev/null) && fail "--auto started without Strata: $out"
+echo "$out" | grep -q "ARGS:" && fail "agent ran without Strata: $out"
+export OCULUS_AGENT_STRATA_NAME=test.Strata
 
 # Codex gets its own flags, as separate arguments (it has no --full-auto)
 out=$($bin --agent codex --auto --no-snapshot 2>&1) || fail "codex auto run failed: $out"

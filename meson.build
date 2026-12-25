@@ -42,6 +42,24 @@ cabinet_test = executable(
 )
 test('cabinet', cabinet_test, protocol: 'tap')
 
+snapshot_test = executable(
+    'snapshot-test',
+    'tests/snapshot-test.vala', 'tests/fake-strata.vala', 'src/Snapshot.vala',
+    dependencies: deps,
+    build_by_default: false
+)
+test('snapshot', snapshot_test, protocol: 'tap')
+
+snapshot_gate_test = executable(
+    'snapshot-gate-test',
+    'tests/snapshot-gate-test.vala', 'tests/fake-strata.vala', 'src/Snapshot.vala', 'src/SnapshotGate.vala',
+    'src/Provision.vala', 'src/Agents.vala', 'src/Spawn.vala',
+    include_directories: include_directories('src'),
+    dependencies: deps,
+    build_by_default: false
+)
+test('snapshot-gate', snapshot_gate_test, protocol: 'tap')
+
 usage_test = executable(
     'usage-test',
     'tests/usage-test.vala', 'src/Usage.vala', 'src/Provision.vala', 'src/Agents.vala', 'src/Spawn.vala',
