@@ -1,0 +1,4 @@
+# The launcher test runs a fake Strata in Python and talks to the launcher with curl and gdbus
+curl
+/usr/bin/gdbus
+python3-gobject-base
