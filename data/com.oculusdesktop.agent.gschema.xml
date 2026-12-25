@@ -11,6 +11,11 @@
       <summary>Take a snapshot of the home folder before an agent runs without asking</summary>
       <description>Strata takes it, so the whole session can be undone. Turning this off lets an agent run without asking with nothing to go back to.</description>
     </key>
+    <key name="system-skills" type="b">
+      <default>true</default>
+      <summary>Give coding agents the Oculus skills</summary>
+      <description>Instructions about this system, linked into each agent's skills folder. A skill of your own with the same name is used instead.</description>
+    </key>
     <key name="use-local-models" type="b">
       <default>false</default>
       <summary>Point agents at the models on this computer</summary>

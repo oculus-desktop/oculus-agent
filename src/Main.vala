@@ -20,6 +20,7 @@ static bool opt_undo = false;
 static bool opt_undo_home = false;
 static bool opt_ask = false;
 static bool opt_ask_info = false;
+static bool opt_sync_skills = false;
 static string? opt_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
@@ -43,6 +44,7 @@ const OptionEntry[] OPTIONS = {
     { "ask", 0, 0, OptionArg.NONE, ref opt_ask, "Read {\"system\",\"prompt\"} from standard input and print one answer. The agent gets no tools and is shut in a sandbox", null },
     { "ask-info", 0, 0, OptionArg.NONE, ref opt_ask_info, "Say as JSON whether the agent can be used with --ask, and who it sends the text to", null },
     { "offer", 0, 0, OptionArg.NONE, ref opt_offer, "For a shell that did not find the agent's command: offer to install it and sign in (silent when AI is off)", null },
+    { "sync-skills", 0, 0, OptionArg.NONE, ref opt_sync_skills, "Give this account's coding agents the current Oculus skills, or take them away if they are not wanted", null },
     { "path", 0, 0, OptionArg.NONE, ref opt_path, "Print where the agent's program is, or exit 1", null },
     { "yes", 0, 0, OptionArg.NONE, ref opt_yes, "Answer yes to the install and sign-in questions", null },
     { "cloud", 0, 0, OptionArg.NONE, ref opt_cloud, "Use the agent's own models even when the setting points agents at this computer", null },
@@ -63,6 +65,11 @@ bool ai_enabled () {
     var source = SettingsSchemaSource.get_default ();
     if (source == null || source.lookup ("com.oculusdesktop.ai", true) == null) return true;
     return new GLib.Settings ("com.oculusdesktop.ai").get_boolean ("enabled");
+}
+
+// Whether this account's agents are given the Oculus skills
+bool skills_wanted (GLib.Settings? settings) {
+    return ai_enabled () && Provision.parent_permits ("agents") && (settings == null || settings.get_boolean ("system-skills"));
 }
 
 // The agent asked for is not installed or not signed in: offers to fix that, on the terminal. Returns 0 when it is ready,
@@ -141,6 +148,12 @@ int main (string[] args) {
     } catch (Error e) {
         stderr.printf ("%s\n", e.message);
         return 2;
+    }
+
+    // Before the AI check: with AI off this takes the skills away, and says nothing about AI
+    if (opt_sync_skills) {
+        Skills.sync (skills_wanted (open_settings ()));
+        return 0;
     }
 
     if (!ai_enabled ()) {
@@ -231,18 +244,24 @@ int main (string[] args) {
         print ("%s\n", found);
         return 0;
     }
-    if (opt_offer) return ensure_ready (agent);
+    if (opt_offer) {
+        var offered = ensure_ready (agent);
+        if (offered == 0) Skills.sync (skills_wanted (settings));
+        return offered;
+    }
     if (opt_install || opt_login) {
         if (opt_install && agent.find () == null && !Provision.install (agent)) {
             stderr.printf ("%s was not installed.\n", agent.name);
             return 1;
         }
+        Skills.sync (skills_wanted (settings));
         return Provision.login (agent, opt_device) ? 0 : 1;
     }
 
     var not_ready = ensure_ready (agent);
     if (not_ready != 0) return not_ready;
     var binary = agent.find ();
+    Skills.sync (skills_wanted (settings));
 
     string? first_prompt = null;
     if (opt_url != null) {

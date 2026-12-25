@@ -75,3 +75,10 @@ keyring, so the sandbox gets a stand-in keyring holding that one entry. This wor
 Antigravity (`"ask"` in `data/agents.json`). Supervised accounts are refused.
 
 Exit status: 0 answered, 3 not possible here, 4 tried and failed. `OCULUS_AGENT_DEBUG=1` shows what the agent prints.
+
+## Skills
+
+`skills/` holds what coding agents are told about Oculus Desktop (ADR 0045), installed to `/usr/share/oculus/skills`.
+`oculus-agent --sync-skills` gives this account's agents the current ones, or takes them away when AI is off, a parent
+has not allowed agents or `system-skills` is off. When a command, setting or path that a skill names changes, change the
+skill too: the OS image build checks them.

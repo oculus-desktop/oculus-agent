@@ -103,7 +103,7 @@ public class Provision : Object {
 
     // A supervised account has a lock only root can change, /var/lib/oculus-family-ai/<uid>, with one allowed feature per
     // line; no file means nobody restricts the account. OCULUS_AI_POLICY_DIR moves it (tests).
-    static bool parent_permits (string feature) {
+    public static bool parent_permits (string feature) {
         var dir = Environment.get_variable ("OCULUS_AI_POLICY_DIR") ?? "/var/lib/oculus-family-ai";
         string text;
         try {

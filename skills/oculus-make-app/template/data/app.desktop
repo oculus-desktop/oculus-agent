@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=@NAME@
+Comment=Describe what it does
+Exec=@APP_ID@
+Icon=@APP_ID@
+Terminal=false
+Categories=Utility;
+Keywords=@NAME@;

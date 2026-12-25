@@ -1,0 +1,22 @@
+#!/bin/sh
+# Makes a new app from the template. usage: scaffold APP_ID "Name" [DIRECTORY]
+set -eu
+id=${1:-}
+name=${2:-}
+usage() { echo 'usage: scaffold APP_ID "Name" [DIRECTORY], for example: scaffold io.github.sam.timer "Timer"' >&2; exit 2; }
+printf '%s\n' "$id" | grep -qE '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2,}$' || usage
+# The name goes into Vala strings, XML and a desktop file as it is
+printf '%s\n' "$name" | grep -qE '^[^"\\<>&|]+$' || usage
+dir=${3:-$HOME/Projects/${id##*.}}
+[ ! -e "$dir" ] || { echo "$dir already exists" >&2; exit 1; }
+
+template=$(cd "$(dirname "$0")" && pwd)/template
+mkdir -p "$(dirname "$dir")"
+cp -r "$template" "$dir"
+mv "$dir/@APP_ID@.yml" "$dir/$id.yml"
+mv "$dir/gitignore" "$dir/.gitignore"
+developer=$(git config user.name 2>/dev/null | tr -d '"\\<>&|' || true)
+find "$dir" -type f -exec sed -i \
+    -e "s|@APP_ID@|$id|g" -e "s|@NAME@|$name|g" -e "s|@DEVELOPER_ID@|${id%.*}|g" \
+    -e "s|@DEVELOPER@|${developer:-Your Name}|g" -e "s|@DATE@|$(date +%F)|g" {} +
+echo "$dir"

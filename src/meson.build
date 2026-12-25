@@ -12,6 +12,7 @@ executable(
     'AskProxy.vala',
     'AskKeyring.vala',
     'Usage.vala',
+    'Skills.vala',
     'Main.vala',
     dependencies: deps,
     install: true

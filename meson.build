@@ -21,5 +21,6 @@ deps = [
 ]
 
 subdir('data')
+install_subdir('skills', install_dir: datadir / 'oculus')
 subdir('src')
 subdir('tests')

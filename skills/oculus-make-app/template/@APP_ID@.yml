@@ -1,0 +1,19 @@
+app-id: @APP_ID@
+runtime: com.oculusdesktop.Platform
+runtime-version: '27.0'
+sdk: com.oculusdesktop.Sdk
+command: @APP_ID@
+
+# Add only what the app cannot work without. Files the person opens come through the file chooser and need nothing here.
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+
+modules:
+  - name: app
+    buildsystem: meson
+    sources:
+      - type: dir
+        path: .
