@@ -65,6 +65,8 @@ echo "BASE:$OPENAI_BASE_URL"
 env | grep -E '^(OPENAI_BASE_URL|CLAUDE_CONFIG_DIR|ANTHROPIC_|OCULUS_LOCAL_KEY|OPENAI_|GOOSE_|COPILOT_|OPENCODE_CONFIG)' | sed 's/^/ENV:/'
 [ -n "$OPENCODE_CONFIG" ] && echo "CONFIG:$(cat "$OPENCODE_CONFIG")"
 [ -n "$FAKE_KILL" ] && kill -9 $PPID
+# The launcher writes the record once it knows this process's id, which may be a moment after it starts
+for _ in $(seq 100); do ls "$XDG_RUNTIME_DIR/oculus-agent/$$.json" >/dev/null 2>&1 && break; sleep 0.05; done
 ls "$XDG_RUNTIME_DIR/oculus-agent" | sed 's/^/SESSION:/'
 LOCAL_URL=${OPENAI_BASE_URL:-${ANTHROPIC_BASE_URL:+$ANTHROPIC_BASE_URL/v1}}
 [ -n "$LOCAL_URL" ] && echo "MODELS:$(curl -s --max-time 5 $LOCAL_URL/models)"
@@ -73,6 +75,8 @@ AGENT
 chmod +x $work/fakeagent
 export OCULUS_AGENT_CODEX_BINARY=$work/fakeagent OCULUS_AGENT_CLAUDE_BINARY=$work/fakeagent OCULUS_AGENT_OPENCODE_BINARY=$work/fakeagent OCULUS_AGENT_AGY_BINARY=$work/fakeagent
 export OCULUS_AGENT_CATALOG=$(dirname "$(readlink -f "$0")")/../data/agents.json
+# Start in a home of the test's own: --auto wants a folder that snapshots cover, wherever the build folder is
+export HOME=$work/home; mkdir -p $HOME/start; cd $HOME/start
 
 # With AI turned off for the account nothing starts
 out=$(OCULUS_AGENT_AI_ENABLED=0 $bin -- hello 2>&1); [ $? = 1 ] || fail "ran with AI off: $out"

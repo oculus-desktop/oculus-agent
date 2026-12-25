@@ -24,3 +24,12 @@ subdir('data')
 install_subdir('skills', install_dir: datadir / 'oculus')
 subdir('src')
 subdir('tests')
+
+# Declared here, above the sources it compiles
+ask_parts_test = executable(
+    'ask-parts-test',
+    'tests/ask-parts-test.vala', 'src/AskProxy.vala', 'src/AskKeyring.vala',
+    dependencies: deps,
+    build_by_default: false
+)
+test('ask-parts', ask_parts_test, protocol: 'tap')
