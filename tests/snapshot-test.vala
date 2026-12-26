@@ -25,7 +25,6 @@ void add_activatable (string name) {
 }
 
 void test_available_when_running () {
-    sandbox.strata.reset ();
     assert_false (available ());
     sandbox.strata.appear ();
     assert_true (available ());
@@ -33,7 +32,6 @@ void test_available_when_running () {
 
 // Installed while the launcher waits: the bus has to be asked to look again
 void test_available_when_activatable () {
-    sandbox.strata.reset ();
     Environment.set_variable ("OCULUS_AGENT_STRATA_NAME", "test.Activatable", true);
     assert_false (available ());
     add_activatable ("test.Activatable");
@@ -42,7 +40,6 @@ void test_available_when_activatable () {
 }
 
 void test_take () {
-    sandbox.strata.reset ();
     sandbox.strata.appear ();
     try {
         assert_cmpstr (Snapshot.take ("Before a test session"), CompareOperator.EQ, "snap-1");
@@ -63,7 +60,6 @@ void assert_take_fails (string contains, DBusError? code) {
 }
 
 void test_take_errors () {
-    sandbox.strata.reset ();
     assert_take_fails ("", new DBusError.SERVICE_UNKNOWN (""));
     sandbox.strata.appear ();
     sandbox.strata.methods.refuse = "Not done: this needs your password";
@@ -82,7 +78,6 @@ string[] undo (string target) {
 }
 
 void test_undo_folder () {
-    sandbox.strata.reset ();
     sandbox.strata.appear ();
     var folder = Path.build_filename (sandbox.home, "proj");
     DirUtils.create (folder, 0700);
@@ -93,7 +88,6 @@ void test_undo_folder () {
 }
 
 void test_undo_home () {
-    sandbox.strata.reset ();
     sandbox.strata.appear ();
     var kept = undo (sandbox.home);
     assert_call ("ListDirectory snap-1 ''");
@@ -103,15 +97,31 @@ void test_undo_home () {
     assert_cmpint (kept.length, CompareOperator.EQ, 2);
 }
 
+void set_up (void* fixture) {
+    sandbox.reset ();
+}
+
+void tear_down (void* fixture) {
+    sandbox.reset ();
+}
+
 int main (string[] args) {
     Test.init (ref args);
     sandbox = new Sandbox ();
-    Test.add_func ("/snapshot/available/running", test_available_when_running);
-    Test.add_func ("/snapshot/available/activatable", test_available_when_activatable);
-    Test.add_func ("/snapshot/take", test_take);
-    Test.add_func ("/snapshot/take/errors", test_take_errors);
-    Test.add_func ("/snapshot/undo/folder", test_undo_folder);
-    Test.add_func ("/snapshot/undo/home", test_undo_home);
+    var suite = new TestSuite ("snapshot");
+    suite.add (new TestCase ("take", set_up, (fixture) => test_take (), tear_down));
+    var available_suite = new TestSuite ("available");
+    available_suite.add (new TestCase ("running", set_up, (fixture) => test_available_when_running (), tear_down));
+    available_suite.add (new TestCase ("activatable", set_up, (fixture) => test_available_when_activatable (), tear_down));
+    suite.add_suite ((owned) available_suite);
+    var take_suite = new TestSuite ("take");
+    take_suite.add (new TestCase ("errors", set_up, (fixture) => test_take_errors (), tear_down));
+    suite.add_suite ((owned) take_suite);
+    var undo_suite = new TestSuite ("undo");
+    undo_suite.add (new TestCase ("folder", set_up, (fixture) => test_undo_folder (), tear_down));
+    undo_suite.add (new TestCase ("home", set_up, (fixture) => test_undo_home (), tear_down));
+    suite.add_suite ((owned) undo_suite);
+    TestSuite.get_root ().add_suite ((owned) suite);
     var status = Test.run ();
     sandbox.close ();
     return status;

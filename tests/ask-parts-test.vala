@@ -32,25 +32,36 @@ private string ask_proxy (string socket_path, string request) {
     return answer;
 }
 
-private void only_the_named_hosts_on_443_are_let_out () {
+private string folder;
+private string path;
+private AskProxy proxy;
+private TestDBus test_bus;
+
+private void set_up_proxy (void* fixture) {
     try {
-        var folder = DirUtils.make_tmp ("ask-proxy-XXXXXX");
-        var path = Path.build_filename (folder, "proxy");
-        var proxy = new AskProxy (path, { "api.example.com" });
-        const string REFUSED = "HTTP/1.1 403 Forbidden";
-
-        assert_cmpstr (ask_proxy (path, "CONNECT evil.example.org:443 HTTP/1.1\r\nHost: x\r\n\r\n"), CompareOperator.EQ, REFUSED);
-        assert_cmpstr (ask_proxy (path, "CONNECT api.example.com:80 HTTP/1.1\r\n\r\n"), CompareOperator.EQ, REFUSED);
-        assert_cmpstr (ask_proxy (path, "CONNECT api.example.com HTTP/1.1\r\n\r\n"), CompareOperator.EQ, REFUSED);
-        assert_cmpstr (ask_proxy (path, "GET http://api.example.com/ HTTP/1.1\r\n\r\n"), CompareOperator.EQ, REFUSED);
-        assert_cmpstr (ask_proxy (path, "rubbish\r\n\r\n"), CompareOperator.EQ, REFUSED);
-
-        proxy.stop ();
-        FileUtils.remove (path);
-        DirUtils.remove (folder);
+        folder = DirUtils.make_tmp ("ask-proxy-XXXXXX");
+        path = Path.build_filename (folder, "proxy");
+        proxy = new AskProxy (path, { "api.example.com" });
     } catch (Error e) {
         error (e.message);
     }
+}
+
+private void tear_down_proxy (void* fixture) {
+    proxy.stop ();
+    proxy = null;
+    assert_cmpint (FileUtils.remove (path), CompareOperator.EQ, 0);
+    assert_cmpint (DirUtils.remove (folder), CompareOperator.EQ, 0);
+}
+
+private void only_the_named_hosts_on_443_are_let_out () {
+    const string REFUSED = "HTTP/1.1 403 Forbidden";
+
+    assert_cmpstr (ask_proxy (path, "CONNECT evil.example.org:443 HTTP/1.1\r\nHost: x\r\n\r\n"), CompareOperator.EQ, REFUSED);
+    assert_cmpstr (ask_proxy (path, "CONNECT api.example.com:80 HTTP/1.1\r\n\r\n"), CompareOperator.EQ, REFUSED);
+    assert_cmpstr (ask_proxy (path, "CONNECT api.example.com HTTP/1.1\r\n\r\n"), CompareOperator.EQ, REFUSED);
+    assert_cmpstr (ask_proxy (path, "GET http://api.example.com/ HTTP/1.1\r\n\r\n"), CompareOperator.EQ, REFUSED);
+    assert_cmpstr (ask_proxy (path, "rubbish\r\n\r\n"), CompareOperator.EQ, REFUSED);
 }
 
 private Variant? call (DBusConnection bus, string path, string iface, string method, Variant? parameters) {
@@ -78,9 +89,17 @@ private Variant attributes (string service, string username) {
     return table.end ();
 }
 
-private void the_keyring_holds_the_one_sign_in () {
-    var test_bus = new TestDBus (TestDBusFlags.NONE);
+private void set_up_bus (void* fixture) {
+    test_bus = new TestDBus (TestDBusFlags.NONE);
     test_bus.up ();
+}
+
+// The stand-in's own connection stays open, so the bus is stopped rather than taken down
+private void tear_down_bus (void* fixture) {
+    test_bus.stop ();
+}
+
+private void the_keyring_holds_the_one_sign_in () {
     try {
         serve_keyring (test_bus.get_bus_address (), "the-token");
         var client = new DBusConnection.for_address_sync (
@@ -114,15 +133,17 @@ private void the_keyring_holds_the_one_sign_in () {
     } catch (Error e) {
         error (e.message);
     }
-    // The stand-in's own connection stays open, so the bus is stopped rather than taken down
-    test_bus.stop ();
 }
 
 public static int main (string[] args) {
     Test.init (ref args);
-    Test.add_func ("/ask/proxy", only_the_named_hosts_on_443_are_let_out);
+    var suite = new TestSuite ("ask");
+    suite.add (new TestCase ("proxy", set_up_proxy, (fixture) => only_the_named_hosts_on_443_are_let_out (),
+                             tear_down_proxy));
     if (Environment.find_program_in_path ("dbus-daemon") != null) {
-        Test.add_func ("/ask/keyring", the_keyring_holds_the_one_sign_in);
+        suite.add (new TestCase ("keyring", set_up_bus, (fixture) => the_keyring_holds_the_one_sign_in (),
+                                 tear_down_bus));
     }
+    TestSuite.get_root ().add_suite ((owned) suite);
     return Test.run ();
 }

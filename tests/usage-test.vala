@@ -74,7 +74,7 @@ void put_file (string path, string contents, int mode = 0600) {
 }
 
 // A home of the test's own with every agent installed and signed in. Subprocesses inherit it through the environment.
-void set_up (string root, string catalog, string address) {
+void make_home (string root, string catalog, string address) {
     put_file (Path.build_filename (root, "claude", ".credentials.json"), """{"claudeAiOauth":{"accessToken":"t"}}""");
     put_file (Path.build_filename (root, "codex", "auth.json"), """{"tokens":{}}""");
     put_file (Path.build_filename (root, "data", "opencode", "auth.json"), """{"opencode-go":{"key":"k"}}""");
@@ -141,23 +141,52 @@ void test_never_hangs () {
     }
 }
 
-int main (string[] args) {
-    Test.init (ref args);
-    Vendors? vendors = null;
-    // A subprocess of a test has its parent's environment, home and vendors already
-    if (!("--GTestSubprocess" in string.joinv (" ", args)) && Environment.get_variable ("USAGE_TEST_HOME") == null) {
-        vendors = new Vendors ();
+Vendors? vendors = null;
+string root;
+
+void remove_tree (string path) {
+    if (FileUtils.test (path, FileTest.IS_DIR) && !FileUtils.test (path, FileTest.IS_SYMLINK)) {
         try {
-            var root = DirUtils.make_tmp ("oculus-agent-usage-XXXXXX");
-            Environment.set_variable ("USAGE_TEST_HOME", root, true);
-            set_up (root, Environment.get_variable ("USAGE_TEST_CATALOG"), vendors.address);
+            var dir = Dir.open (path);
+            unowned string? name;
+            while ((name = dir.read_name ()) != null) {
+                remove_tree (Path.build_filename (path, name));
+            }
         } catch (FileError e) {
             error (e.message);
         }
     }
-    Test.add_func ("/usage/every-agent", test_every_agent);
-    Test.add_func ("/usage/never-hangs", test_never_hangs);
-    var status = Test.run ();
-    if (vendors != null) vendors.stop ();
-    return status;
+    assert_cmpint (FileUtils.remove (path), CompareOperator.EQ, 0);
+}
+
+// A subprocess of a case runs these too, but has its parent's environment, home and vendors already
+void set_up (void* fixture) {
+    if (Test.subprocess ()) {
+        return;
+    }
+    vendors = new Vendors ();
+    try {
+        root = DirUtils.make_tmp ("oculus-agent-usage-XXXXXX");
+    } catch (FileError e) {
+        error (e.message);
+    }
+    make_home (root, Environment.get_variable ("USAGE_TEST_CATALOG"), vendors.address);
+}
+
+void tear_down (void* fixture) {
+    if (Test.subprocess ()) {
+        return;
+    }
+    vendors.stop ();
+    vendors = null;
+    remove_tree (root);
+}
+
+int main (string[] args) {
+    Test.init (ref args);
+    var suite = new TestSuite ("usage");
+    suite.add (new TestCase ("every-agent", set_up, (fixture) => test_every_agent (), tear_down));
+    suite.add (new TestCase ("never-hangs", set_up, (fixture) => test_never_hangs (), tear_down));
+    TestSuite.get_root ().add_suite ((owned) suite);
+    return Test.run ();
 }

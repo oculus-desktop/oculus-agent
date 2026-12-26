@@ -100,6 +100,22 @@ public class FakeStrata {
     }
 }
 
+void remove_contents (string path) {
+    try {
+        var dir = Dir.open (path);
+        unowned string? name;
+        while ((name = dir.read_name ()) != null) {
+            var child = Path.build_filename (path, name);
+            if (FileUtils.test (child, FileTest.IS_DIR) && !FileUtils.test (child, FileTest.IS_SYMLINK)) {
+                remove_contents (child);
+            }
+            assert_cmpint (FileUtils.remove (child), CompareOperator.EQ, 0);
+        }
+    } catch (FileError e) {
+        error (e.message);
+    }
+}
+
 // A private bus, with `services` as a folder of service files, and a home of the test's own
 public class Sandbox {
     public TestDBus bus = new TestDBus (TestDBusFlags.NONE);
@@ -132,8 +148,19 @@ public class Sandbox {
         strata = new FakeStrata (bus.get_bus_address ());
     }
 
+    // Between cases: the app as new, and nothing left in the home or among the services. The bus and the folders
+    // stay for the life of the program, as GLib remembers where home is
+    public void reset () {
+        strata.reset ();
+        Environment.unset_variable ("OCULUS_AGENT_STRATA_NAME");
+        remove_contents (home);
+        remove_contents (services);
+    }
+
     public void close () {
         strata.stop ();
         bus.stop ();
+        remove_contents (root);
+        assert_cmpint (DirUtils.remove (root), CompareOperator.EQ, 0);
     }
 }

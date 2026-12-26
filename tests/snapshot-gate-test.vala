@@ -160,19 +160,31 @@ void test_snapshot_fails () {
     });
 }
 
+void set_up (void* fixture) {
+    sandbox.reset ();
+}
+
+void tear_down (void* fixture) {
+    sandbox.reset ();
+}
+
 int main (string[] args) {
     Test.init (ref args);
     sandbox = new Sandbox ();
-    Test.add_func ("/gate/present", test_present);
-    Test.add_func ("/gate/outside-home", test_outside_home);
-    Test.add_func ("/gate/missing/no-terminal", test_missing_no_terminal);
-    Test.add_func ("/gate/missing/declined", test_offer_declined);
-    Test.add_func ("/gate/missing/software-will-not-open", test_software_will_not_open);
-    Test.add_func ("/gate/missing/installed", test_offer_installed);
-    Test.add_func ("/gate/missing/still-missing", test_offer_still_missing);
-    Test.add_func ("/gate/too-old", test_too_old);
-    Test.add_func ("/gate/updated", test_updated);
-    Test.add_func ("/gate/snapshot-fails", test_snapshot_fails);
+    var suite = new TestSuite ("gate");
+    suite.add (new TestCase ("present", set_up, (fixture) => test_present (), tear_down));
+    suite.add (new TestCase ("outside-home", set_up, (fixture) => test_outside_home (), tear_down));
+    suite.add (new TestCase ("too-old", set_up, (fixture) => test_too_old (), tear_down));
+    suite.add (new TestCase ("updated", set_up, (fixture) => test_updated (), tear_down));
+    suite.add (new TestCase ("snapshot-fails", set_up, (fixture) => test_snapshot_fails (), tear_down));
+    var missing = new TestSuite ("missing");
+    missing.add (new TestCase ("no-terminal", set_up, (fixture) => test_missing_no_terminal (), tear_down));
+    missing.add (new TestCase ("declined", set_up, (fixture) => test_offer_declined (), tear_down));
+    missing.add (new TestCase ("software-will-not-open", set_up, (fixture) => test_software_will_not_open (), tear_down));
+    missing.add (new TestCase ("installed", set_up, (fixture) => test_offer_installed (), tear_down));
+    missing.add (new TestCase ("still-missing", set_up, (fixture) => test_offer_still_missing (), tear_down));
+    suite.add_suite ((owned) missing);
+    TestSuite.get_root ().add_suite ((owned) suite);
     var status = Test.run ();
     sandbox.close ();
     return status;

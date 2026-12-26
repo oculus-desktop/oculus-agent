@@ -1,6 +1,23 @@
 using OculusAgent;
 
+// The case's home, and the Cabinet in it
+string home;
 string cabinet;
+
+void remove_tree (string path) {
+    if (FileUtils.test (path, FileTest.IS_DIR) && !FileUtils.test (path, FileTest.IS_SYMLINK)) {
+        try {
+            var dir = Dir.open (path);
+            unowned string? name;
+            while ((name = dir.read_name ()) != null) {
+                remove_tree (Path.build_filename (path, name));
+            }
+        } catch (FileError e) {
+            error (e.message);
+        }
+    }
+    assert_cmpint (FileUtils.remove (path), CompareOperator.EQ, 0);
+}
 
 string make_folder (string parent, string name) {
     var path = Path.build_filename (parent, name);
@@ -76,10 +93,9 @@ void test_outside () {
     }
 }
 
-int main (string[] args) {
-    Test.init (ref args);
+void set_up (void* fixture) {
     try {
-        var home = DirUtils.make_tmp ("cabinet-test-XXXXXX");
+        home = DirUtils.make_tmp ("cabinet-test-XXXXXX");
         cabinet = make_folder (home, "Cabinet");
         // Links are resolved before they are compared, the temporary folder may be behind one
         cabinet = Posix.realpath (cabinet);
@@ -87,10 +103,22 @@ int main (string[] args) {
         error (e.message);
     }
     Environment.set_variable ("OCULUS_AGENT_CABINET_DIR", cabinet, true);
+}
 
-    Test.add_func ("/cabinet/open/argv", test_argv);
-    Test.add_func ("/cabinet/open/quoting", test_quoting);
-    Test.add_func ("/cabinet/open/extra-parameters", test_extra_parameters_are_dropped);
-    Test.add_func ("/cabinet/open/outside", test_outside);
+void tear_down (void* fixture) {
+    Environment.unset_variable ("OCULUS_AGENT_CABINET_DIR");
+    remove_tree (home);
+}
+
+int main (string[] args) {
+    Test.init (ref args);
+    var suite = new TestSuite ("cabinet");
+    var open = new TestSuite ("open");
+    open.add (new TestCase ("argv", set_up, (fixture) => test_argv (), tear_down));
+    open.add (new TestCase ("quoting", set_up, (fixture) => test_quoting (), tear_down));
+    open.add (new TestCase ("extra-parameters", set_up, (fixture) => test_extra_parameters_are_dropped (), tear_down));
+    open.add (new TestCase ("outside", set_up, (fixture) => test_outside (), tear_down));
+    suite.add_suite ((owned) open);
+    TestSuite.get_root ().add_suite ((owned) suite);
     return Test.run ();
 }
