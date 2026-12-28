@@ -1,0 +1,40 @@
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-13
+- feat: apps can hand an agent a task to work on in the background
+- docs: how oculus-make-app builds a flat window
+
+* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-11
+- feat: apps can ask for an agent in a checkout with a link
+
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-10
+- test: move shared setup into GLib fixtures
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-9
+- fix: take snapshots through the Strata app, and offer it when missing
+- fix: check usage limits on one thread, so --usage cannot hang
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-8
+- fix: open oculus-agent:// links in Terminal
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-7
+- ci: release from a green main
+- ci: install what the launcher test needs, so it runs rather than skips
+- test: cover the ask proxy and keyring; make the launcher test pass in CI
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-6
+- Give coding agents the Oculus skills (--sync-skills)
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-5
+- --ask and --ask-info: one sandboxed answer from Claude Code, Codex or Antigravity, with no tools, for programs
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-4
+- --installed and --usage: the installed agents and how much of their usage limits they have used, for the panel
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-3
+- Build without the compiler warning on starting a program (no change in behaviour)
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-2
+- Eight coding agents from a catalog (agents.json): install with mise, sign in, local models per session without touching the agent's own sign-in; a parent allows installs on supervised accounts
+
+* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-1
+- First package
+
