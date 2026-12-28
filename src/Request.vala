@@ -1,6 +1,7 @@
 namespace OculusAgent {
 
-// An app asks for an agent in a checkout with a link: oculus-agent://ask?dir=<folder>&repo=<remote>&prompt=<text>. A web
+// An app asks for an agent in a checkout with a link: oculus-agent://ask?dir=<folder>&repo=<remote>&prompt=<text>,
+// with agent=<id> to name which. A web
 // page can open such a link as well as an app can, so what it names is checked here and the person is shown the folder
 // and the whole message before anything starts.
 //
@@ -11,9 +12,11 @@ public class Request : Object {
 
     public string directory { get; construct; }
     public string prompt { get; construct; }
+    // null for the default agent
+    public string? agent { get; construct; }
 
-    private Request (string directory, string prompt) {
-        Object (directory: directory, prompt: prompt);
+    private Request (string directory, string prompt, string? agent) {
+        Object (directory: directory, prompt: prompt, agent: agent);
     }
 
     public static bool is_ask (string url) {
@@ -43,7 +46,10 @@ public class Request : Object {
         // It is shown to the person, so nothing in its name may rewrite the screen
         if (!plain (real) || "\n" in real) return null;
         if (!has_remote (real, repo)) return null;
-        return new Request (real, prompt);
+        // Only the shape of an id here; the launcher knows which agents there are
+        var agent = params.lookup ("agent");
+        if (agent != null && !Regex.match_simple ("^[a-z][a-z0-9-]{0,31}$", agent)) return null;
+        return new Request (real, prompt, agent);
     }
 
     // Nothing that would hide or reorder text on a terminal

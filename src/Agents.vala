@@ -34,6 +34,17 @@ public class AskSetup : Object {
     public string[] hosts = {};
 }
 
+// How an agent works on a folder an app hands it (see Tasks.vala)
+public class TaskSetup : Object {
+    public string vendor;
+    // With commands allowed; {prompt} is not replaced here, the prompt goes on standard input
+    public string[] args = {};
+    // Without commands; empty when the agent has no way to work without them
+    public string[] no_commands_args = {};
+    public string input;
+    public string[] hosts = {};
+}
+
 // A coding agent the launcher knows about, read from agents.json.
 public class Agent : Object {
     public string id;
@@ -59,6 +70,8 @@ public class Agent : Object {
     public LocalSetup local = new LocalSetup ();
     // null when the agent cannot be run that way safely
     public AskSetup? ask = null;
+    // null when the agent cannot work on a task in the background
+    public TaskSetup? task = null;
 
     public bool can_run_without_asking {
         get { return auto_args != null || auto_env.size () > 0; }
@@ -149,6 +162,16 @@ public class Catalog : Object {
                         args = strings (ask, "args"),
                         input = ask.get_string_member ("input"),
                         hosts = strings (ask, "hosts")
+                    };
+                }
+                if (o.has_member ("task")) {
+                    var task = o.get_object_member ("task");
+                    agent.task = new TaskSetup () {
+                        vendor = task.get_string_member ("vendor"),
+                        args = strings (task, "args"),
+                        no_commands_args = strings (task, "no_commands_args"),
+                        input = task.get_string_member ("input"),
+                        hosts = strings (task, "hosts")
                     };
                 }
                 if (o.has_member ("local")) {

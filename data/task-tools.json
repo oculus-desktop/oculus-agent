@@ -1,0 +1,15 @@
+{
+  "paths": [
+    "~/.local/share/mise/installs",
+    "~/.rustup/toolchains"
+  ],
+  "caches": [
+    "~/.nuget/packages",
+    "~/.npm/_cacache",
+    "~/.cargo/registry",
+    "~/.cache/pip",
+    "~/.m2/repository",
+    "~/.cache/go-build",
+    "~/go/pkg/mod"
+  ]
+}

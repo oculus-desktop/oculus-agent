@@ -87,6 +87,17 @@ Antigravity (`"ask"` in `data/agents.json`). Supervised accounts are refused.
 
 Exit status: 0 answered, 3 not possible here, 4 tried and failed. `OCULUS_AGENT_DEBUG=1` shows what the agent prints.
 
+## Tasks from apps
+
+A sandboxed app can give an agent a task in the background over the session bus, at `com.oculusdesktop.AgentTasks`
+(`/com/oculusdesktop/AgentTasks`): `ListAgents`, `Run (title, prompt, folder, options)`, `Status`, `Result`, `Cancel`,
+`Remove` and the `Changed` signal. The folder is passed as a file descriptor. Options are `agent` (an ID) and `commands`
+(may run programs). The person is asked before an app's first task: this time, always, or not at all.
+
+The agent works in a sandbox on a writable layer over the folder, which itself is never changed, and leaves result
+files in `/out`. With commands it has the internet, but not this computer or the local network. Its sign-in is inside
+the sandbox, so code it runs could read it. Claude Code, Codex and Antigravity have a `task` entry in `agents.json`.
+
 ## Skills
 
 `skills/` holds what coding agents are told about Oculus Desktop (ADR 0045), installed to `/usr/share/oculus/skills`.

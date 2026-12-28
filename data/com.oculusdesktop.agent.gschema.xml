@@ -26,5 +26,10 @@
       <summary>The model agents use when they are pointed at this computer</summary>
       <description>The id of an installed model. Empty picks a model made for coding that can call tools.</description>
     </key>
+    <key name="task-apps" type="as">
+      <default>[]</default>
+      <summary>Apps that may give agents tasks without asking</summary>
+      <description>App IDs the person chose "Always Allow" for. AI Settings lists them and can remove them.</description>
+    </key>
   </schema>
 </schemalist>

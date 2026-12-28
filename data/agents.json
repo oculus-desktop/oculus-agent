@@ -41,6 +41,27 @@
           "api.anthropic.com"
         ]
       },
+      "task": {
+        "vendor": "Anthropic",
+        "args": [
+          "-p",
+          "--dangerously-skip-permissions",
+          "--no-session-persistence",
+          "--strict-mcp-config"
+        ],
+        "no_commands_args": [
+          "-p",
+          "--dangerously-skip-permissions",
+          "--tools",
+          "Read,Grep,Glob,Write,Edit",
+          "--no-session-persistence",
+          "--strict-mcp-config"
+        ],
+        "input": "prompt",
+        "hosts": [
+          "api.anthropic.com"
+        ]
+      },
       "prompt": [
         "{prompt}"
       ],
@@ -149,6 +170,21 @@
           "api.openai.com"
         ]
       },
+      "task": {
+        "vendor": "OpenAI",
+        "args": [
+          "exec",
+          "--ephemeral",
+          "--skip-git-repo-check",
+          "--dangerously-bypass-approvals-and-sandbox",
+          "-"
+        ],
+        "input": "prompt",
+        "hosts": [
+          "chatgpt.com",
+          "api.openai.com"
+        ]
+      },
       "prompt": [
         "{prompt}"
       ],
@@ -205,6 +241,27 @@
           "--settings",
           "{\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}",
           "--disable-slash-commands"
+        ],
+        "input": "agy",
+        "hosts": [
+          "cloudcode-pa.googleapis.com",
+          "daily-cloudcode-pa.googleapis.com",
+          "oauth2.googleapis.com",
+          "www.googleapis.com"
+        ]
+      },
+      "task": {
+        "vendor": "Google",
+        "args": [
+          "-p",
+          "",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--dangerously-skip-permissions",
+          "--print-timeout",
+          "30m"
         ],
         "input": "agy",
         "hosts": [

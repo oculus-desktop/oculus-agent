@@ -14,7 +14,7 @@ const int TIMEOUT_SECONDS = 120;
 const int RENEW_BEFORE_SECONDS = 600;
 
 // What the sandbox is given of a sign-in
-class SignIn {
+internal class SignIn {
     // Path under the home folder, and what goes in it; null for a keyring entry
     public string? file = null;
     public string content;
@@ -23,7 +23,7 @@ class SignIn {
 }
 
 // A parent has a say over supervised accounts, and nothing asks a parent about this yet
-static bool supervised () {
+internal static bool supervised () {
     var dir = Environment.get_variable ("OCULUS_AI_POLICY_DIR") ?? "/var/lib/oculus-family-ai";
     return FileUtils.test (Path.build_filename (dir, ((uint) Posix.getuid ()).to_string ()), FileTest.EXISTS);
 }
@@ -51,7 +51,7 @@ int info (string id) {
     return 0;
 }
 
-static Json.Object parse_object (string text) throws Error {
+internal static Json.Object parse_object (string text) throws Error {
     var parser = new Json.Parser ();
     parser.load_from_data (text);
     var root = parser.get_root ();
@@ -59,7 +59,7 @@ static Json.Object parse_object (string text) throws Error {
     return root.dup_object ();
 }
 
-static string object_text (Json.Object o) {
+internal static string object_text (Json.Object o) {
     var node = new Json.Node (Json.NodeType.OBJECT);
     node.set_object (o);
     return Json.to_string (node, false);
@@ -99,7 +99,7 @@ static string? keyring_entry () throws Error {
 }
 
 // The agent's sign-in with the refresh token taken out
-static SignIn read_sign_in (Agent agent) throws Error {
+internal static SignIn read_sign_in (Agent agent) throws Error {
     var s = new SignIn ();
     if (agent.id == "claude") {
         s.file = ".claude/.credentials.json";
@@ -146,7 +146,7 @@ static SignIn read_sign_in (Agent agent) throws Error {
     return s;
 }
 
-static bool expires_within (SignIn s, int seconds) {
+internal static bool expires_within (SignIn s, int seconds) {
     return s.expires != 0 && s.expires - new DateTime.now_utc ().to_unix () < seconds;
 }
 
@@ -156,7 +156,7 @@ static SubprocessFlags chatter () {
 }
 
 // What goes on the agent's standard input
-static string agent_input (string kind, string system, string prompt) {
+internal static string agent_input (string kind, string system, string prompt) {
     if (kind == "prompt") return prompt;
     var both = system + "\n\n" + prompt;
     if (kind != "agy") return both;
@@ -170,7 +170,7 @@ static string agent_input (string kind, string system, string prompt) {
 }
 
 // The answer in what the agent printed
-static string? agent_answer (string kind, string output) {
+internal static string? agent_answer (string kind, string output) {
     if (kind != "agy") return output.strip () == "" ? null : output.strip ();
     foreach (var line in output.split ("\n")) {
         try {
@@ -194,7 +194,8 @@ static string[] agent_argv (Agent agent, string binary, string system) {
 }
 
 // Runs a program with `input` on its standard input, ending it if it takes too long
-static bool communicate (SubprocessLauncher launcher, string[] argv, string input, out string output) throws Error {
+static bool communicate (SubprocessLauncher launcher, string[] argv, string input, out string output,
+                         int seconds = TIMEOUT_SECONDS) throws Error {
     var child = spawn_argv (launcher, argv);
     var loop = new MainLoop ();
     string? out_text = null;
@@ -207,7 +208,7 @@ static bool communicate (SubprocessLauncher launcher, string[] argv, string inpu
         }
         loop.quit ();
     });
-    var timeout = Timeout.add_seconds (TIMEOUT_SECONDS, () => {
+    var timeout = Timeout.add_seconds (seconds, () => {
         child.force_exit ();
         return Source.CONTINUE;
     });
@@ -219,7 +220,7 @@ static bool communicate (SubprocessLauncher launcher, string[] argv, string inpu
 }
 
 // The agent renews its own sign-in when it needs to. It is run here outside the sandbox with nothing from anyone else.
-static void renew (Agent agent, string binary) throws Error {
+internal static void renew (Agent agent, string binary) throws Error {
     var empty = DirUtils.make_tmp ("oculus-agent-renew-XXXXXX");
     var launcher = new SubprocessLauncher (SubprocessFlags.STDIN_PIPE | SubprocessFlags.STDOUT_PIPE | chatter ());
     launcher.set_cwd (empty);
@@ -234,7 +235,7 @@ static void renew (Agent agent, string binary) throws Error {
 }
 
 // What of the computer the sandbox sees beyond the system itself: the folder the agent is installed in
-static string install_root (string binary) {
+internal static string install_root (string binary) {
     var marker = "/mise/installs/";
     var at = binary.index_of (marker);
     if (at >= 0) {
@@ -398,11 +399,14 @@ int inner () {
             FileUtils.set_contents_full (path, order.get_string_member ("content"), -1, FileSetContentsFlags.NONE, 0600);
         }
 
-        var bridge = new Bridge ("/proxy/proxy.sock");
-        var address = "http://127.0.0.1:%u".printf (bridge.port);
         var launcher = new SubprocessLauncher (SubprocessFlags.STDIN_PIPE | SubprocessFlags.STDOUT_PIPE | chatter ());
-        launcher.setenv ("HTTPS_PROXY", address, true);
-        launcher.setenv ("HTTP_PROXY", address, true);
+        Bridge? bridge = null;
+        if (!order.has_member ("direct")) {
+            bridge = new Bridge ("/proxy/proxy.sock");
+            var address = "http://127.0.0.1:%u".printf (bridge.port);
+            launcher.setenv ("HTTPS_PROXY", address, true);
+            launcher.setenv ("HTTP_PROXY", address, true);
+        }
 
         if (order.has_member ("keyring")) {
             // Antigravity looks under this name only when this file is there
@@ -419,7 +423,8 @@ int inner () {
         string[] argv = {};
         order.get_array_member ("argv").foreach_element ((a, i, n) => { argv += n.get_string (); });
         string output;
-        var ok = communicate (launcher, argv, order.get_string_member ("input"), out output);
+        var seconds = order.has_member ("seconds") ? (int) order.get_int_member ("seconds") : TIMEOUT_SECONDS;
+        var ok = communicate (launcher, argv, order.get_string_member ("input"), out output, seconds);
         print ("%s", output);
         return ok ? 0 : FAILED;
     } catch (Error e) {

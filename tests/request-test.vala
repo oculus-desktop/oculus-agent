@@ -41,6 +41,14 @@ void test_accepted () {
     assert_cmpstr (request.prompt, CompareOperator.EQ, "Help me with this.\nThanks");
 }
 
+void test_agent () {
+    assert_null (Request.from_url (ask_link (checkout)).agent);
+    assert_cmpstr (Request.from_url (ask_link (checkout) + "&agent=codex").agent, CompareOperator.EQ, "codex");
+    foreach (var bad in new string[] { "--auto", "Codex", "a%20b", "..%2Fx" }) {
+        assert_null (Request.from_url (ask_link (checkout) + "&agent=" + bad));
+    }
+}
+
 void test_worktree () {
     var tree = Path.build_filename (home, "tree");
     put (Path.build_filename (tree, ".git"), "gitdir: ../repo/.git/worktrees/tree\n");
@@ -120,6 +128,7 @@ int main (string[] args) {
         Test.init (ref args);
         Test.add_func ("/request/accepted", test_accepted);
         Test.add_func ("/request/worktree", test_worktree);
+        Test.add_func ("/request/agent", test_agent);
         Test.add_func ("/request/folders-refused", test_folders_refused);
         Test.add_func ("/request/messages-refused", test_messages_refused);
         Test.add_func ("/request/links-refused", test_links_refused);

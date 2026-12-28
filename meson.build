@@ -77,3 +77,21 @@ usage_test = executable(
 )
 test('usage', usage_test, protocol: 'tap', timeout: 120,
      env: ['USAGE_TEST_CATALOG=' + meson.project_source_root() / 'data' / 'agents.json'])
+
+task_parts_test = executable(
+    'task-parts-test',
+    'tests/task-parts-test.vala', 'src/TaskParts.vala',
+    dependencies: deps,
+    build_by_default: false
+)
+test('task-parts', task_parts_test, protocol: 'tap')
+
+tasks_test = executable(
+    'tasks-test',
+    'tests/tasks-test.vala',
+    dependencies: deps,
+    build_by_default: false
+)
+test('tasks', tasks_test, protocol: 'tap', timeout: 180,
+     env: ['TASKS_TEST_AGENT=' + meson.project_build_root() / 'src' / 'oculus-agent',
+           'TASKS_TEST_SOURCE=' + meson.project_source_root()])

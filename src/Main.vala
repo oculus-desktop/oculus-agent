@@ -23,6 +23,7 @@ static bool opt_ask_info = false;
 static bool opt_sync_skills = false;
 static string? opt_url = null;
 static string? opt_request = null;
+static bool opt_tasks_service = false;
 static string? opt_open_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
@@ -34,6 +35,7 @@ const OptionEntry[] OPTIONS = {
     { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
     { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app: oculus-agent://cabinet?dir=... (a ~/Cabinet folder) or oculus-agent://ask?dir=... (a checkout, after asking you)", "URL" },
     { "request", 0, 0, OptionArg.FILENAME, ref opt_request, "Used by --open-url: take the link kept in this file", "FILE" },
+    { "tasks-service", 0, 0, OptionArg.NONE, ref opt_tasks_service, "Run the service apps hand tasks to (started by D-Bus)", null },
     { "open-url", 0, 0, OptionArg.STRING, ref opt_open_url, "Open such a request in a new terminal (what the link handler runs)", "URL" },
     { "undo", 0, 0, OptionArg.NONE, ref opt_undo, "Put back the folder the last session that ran without asking worked in, as it was before (Strata keeps what is there now)", null },
     { "undo-home", 0, 0, OptionArg.NONE, ref opt_undo_home, "With --undo, put back the whole home folder, not only that session's folder", null },
@@ -63,7 +65,7 @@ GLib.Settings? open_settings () {
 }
 
 // The global per-user AI switch (AI Settings). A missing schema counts as on; OCULUS_AGENT_AI_ENABLED=0/1 overrides it for tests.
-bool ai_enabled () {
+internal bool ai_enabled () {
     var override = Environment.get_variable ("OCULUS_AGENT_AI_ENABLED");
     if (override != null) return override != "0";
     var source = SettingsSchemaSource.get_default ();
@@ -256,8 +258,21 @@ int main (string[] args) {
         return 0;
     }
 
+    if (opt_tasks_service) return Tasks.serve ();
+
     var settings = open_settings ();
-    var id = opt_agent ?? (settings != null ? settings.get_string ("default-agent") : "claude");
+    if (opt_request != null) {
+        var kept = Request.take (opt_request);
+        if (kept == null) {
+            stderr.printf ("There is no request waiting there.\n");
+            return 2;
+        }
+        opt_url = kept;
+    }
+    // A link may name the agent; an --agent given by hand wins
+    var linked = opt_url != null && Request.is_ask (opt_url) ? Request.from_url (opt_url) : null;
+    var id = opt_agent ?? (linked != null ? linked.agent : null)
+        ?? (settings != null ? settings.get_string ("default-agent") : "claude");
     if (opt_ask_info) return Ask.info (id);
     if (opt_ask) return Ask.run (id);
     var agent = Agent.lookup (id);
@@ -296,14 +311,6 @@ int main (string[] args) {
     Skills.sync (skills_wanted (settings));
 
     string? first_prompt = null;
-    if (opt_request != null) {
-        var kept = Request.take (opt_request);
-        if (kept == null) {
-            stderr.printf ("There is no request waiting there.\n");
-            return 2;
-        }
-        opt_url = kept;
-    }
     if (opt_url != null && Request.is_ask (opt_url)) {
         // Anything can send this link, so it never starts an agent that runs without asking, and the person decides
         // after seeing all of it

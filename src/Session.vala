@@ -8,7 +8,7 @@ public class Session {
         return Path.build_filename (Environment.get_variable ("XDG_RUNTIME_DIR") ?? Environment.get_tmp_dir (), "oculus-agent");
     }
 
-    public Session (Agent agent, string pid, bool auto, string? snapshot, string cwd) {
+    public Session (Agent agent, string pid, bool auto, string? snapshot, string cwd, string? title = null) {
         DirUtils.create_with_parents (directory (), 0700);
         path = Path.build_filename (directory (), "%s.json".printf (pid));
         var b = new Json.Builder ();
@@ -20,6 +20,7 @@ public class Session {
         b.set_member_name ("snapshot").add_string_value (snapshot ?? "");
         b.set_member_name ("cwd").add_string_value (cwd);
         b.set_member_name ("started").add_int_value (new DateTime.now_utc ().to_unix ());
+        if (title != null) b.set_member_name ("title").add_string_value (title);
         b.end_object ();
         var gen = new Json.Generator ();
         gen.root = b.get_root ();
