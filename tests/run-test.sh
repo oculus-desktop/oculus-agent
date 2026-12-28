@@ -320,6 +320,39 @@ done
 $bin --url "http://cabinet?dir=$work/home/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another scheme"
 $bin --url "oculus-agent://evil?dir=$work/home/Cabinet/pong" >/dev/null 2>&1 && fail "accepted another host"
 
+# Ask links: a checkout in the home, and nothing starts without a yes at a terminal
+mkdir -p $work/home/checkout/.git
+printf '[remote "origin"]\n\turl = https://github.com/octo/repo.git\n' > $work/home/checkout/.git/config
+ask="oculus-agent://ask?dir=$work/home/checkout&repo=https%3A%2F%2Fgithub.com%2Focto%2Frepo.git&prompt=Help%20me"
+out=$($bin --url "$ask" 2>&1 < /dev/null) && fail "ask link started without a yes: $out"
+echo "$out" | grep -q "Help me" || fail "ask link did not show the message: $out"
+echo "$out" | grep -q "ARGS:" && fail "agent ran without a yes"
+out=$($bin --yes --url "$ask" 2>&1 < /dev/null) && fail "--yes started an ask link: $out"
+out=$($bin --auto --url "$ask" 2>&1 < /dev/null) && fail "--auto accepted with an ask link: $out"
+echo "$out" | grep -q "not allowed" || fail "--auto refusal not explained: $out"
+# At a terminal, a yes starts it with the message and no flags
+out=$(python3 -I -c 'import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], [sys.argv[1], "--url", sys.argv[2]])
+seen = b""
+answered = False
+while True:
+    try:
+        piece = os.read(fd, 4096)
+    except OSError:
+        break
+    if not piece:
+        break
+    seen += piece
+    if not answered and b"[y/N]" in seen:
+        os.write(fd, b"y\n")
+        answered = True
+sys.stdout.write(seen.decode(errors="replace"))
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))' "$bin" "$ask") || fail "ask link failed after a yes: $out"
+echo "$out" | grep -q "ARGS:Help me" || fail "agent did not get the message, or got flags: $out"
+$bin --request /etc/passwd >/dev/null 2>&1 && fail "read a request from elsewhere"
+
 # Usage limits. Every vendor is stood in for: an HTTP server on this computer, and agents that answer as the real ones do.
 export XDG_CACHE_HOME=$work/cache XDG_DATA_HOME=$work/data CLAUDE_CONFIG_DIR=$work/claude CODEX_HOME=$work/codex GH_TOKEN=gh-test
 unset OPENCODE_API_KEY OPENCODE_GO_API_KEY COPILOT_QUOTA_TOKEN GITHUB_TOKEN CODEX_ACCESS_TOKEN

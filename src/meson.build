@@ -5,6 +5,7 @@ executable(
     'Local.vala',
     'Provision.vala',
     'Cabinet.vala',
+    'Request.vala',
     'Session.vala',
     'Snapshot.vala',
     'SnapshotGate.vala',

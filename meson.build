@@ -42,6 +42,14 @@ cabinet_test = executable(
 )
 test('cabinet', cabinet_test, protocol: 'tap')
 
+request_test = executable(
+    'request-test',
+    'tests/request-test.vala', 'src/Request.vala',
+    dependencies: deps,
+    build_by_default: false
+)
+test('request', request_test, protocol: 'tap')
+
 snapshot_test = executable(
     'snapshot-test',
     'tests/snapshot-test.vala', 'tests/fake-strata.vala', 'src/Snapshot.vala',

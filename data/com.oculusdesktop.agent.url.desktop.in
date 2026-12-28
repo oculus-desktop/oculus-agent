@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=AI Agent Requests
-Comment=Opens a coding agent for a game made in Cabinet
+Comment=Opens a coding agent for a request from an app
 Exec=oculus-agent --open-url %u
 TryExec=oculus-agent
 NoDisplay=true

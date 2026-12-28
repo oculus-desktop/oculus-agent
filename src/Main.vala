@@ -22,6 +22,7 @@ static bool opt_ask = false;
 static bool opt_ask_info = false;
 static bool opt_sync_skills = false;
 static string? opt_url = null;
+static string? opt_request = null;
 static string? opt_open_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
@@ -31,7 +32,8 @@ const OptionEntry[] OPTIONS = {
     { "auto", 0, 0, OptionArg.NONE, ref opt_auto, "Run without asking for approval, after taking a snapshot", null },
     { "no-snapshot", 0, 0, OptionArg.NONE, ref opt_no_snapshot, "With --auto, skip the snapshot (nothing to go back to)", null },
     { "local", 0, 0, OptionArg.NONE, ref opt_local, "Point the agent at the models on this computer", null },
-    { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app (oculus-agent://cabinet?dir=...); only ~/Cabinet folders are accepted", "URL" },
+    { "url", 0, 0, OptionArg.STRING, ref opt_url, "Open a request from an app: oculus-agent://cabinet?dir=... (a ~/Cabinet folder) or oculus-agent://ask?dir=... (a checkout, after asking you)", "URL" },
+    { "request", 0, 0, OptionArg.FILENAME, ref opt_request, "Used by --open-url: take the link kept in this file", "FILE" },
     { "open-url", 0, 0, OptionArg.STRING, ref opt_open_url, "Open such a request in a new terminal (what the link handler runs)", "URL" },
     { "undo", 0, 0, OptionArg.NONE, ref opt_undo, "Put back the folder the last session that ran without asking worked in, as it was before (Strata keeps what is there now)", null },
     { "undo-home", 0, 0, OptionArg.NONE, ref opt_undo_home, "With --undo, put back the whole home folder, not only that session's folder", null },
@@ -167,7 +169,19 @@ int main (string[] args) {
 
     if (opt_open_url != null) {
         var terminal = Environment.get_variable ("OCULUS_AGENT_TERMINAL") ?? "com.oculusdesktop.terminal";
-        var command = Cabinet.terminal_argv (terminal, opt_open_url);
+        string[]? command = null;
+        if (Request.is_ask (opt_open_url)) {
+            if (Request.from_url (opt_open_url) != null) {
+                try {
+                    command = Request.terminal_argv (terminal, Request.keep (opt_open_url));
+                } catch (Error e) {
+                    stderr.printf ("Could not keep the request: %s\n", e.message);
+                    return 1;
+                }
+            }
+        } else {
+            command = Cabinet.terminal_argv (terminal, opt_open_url);
+        }
         if (command == null) {
             stderr.printf ("Not a request this launcher accepts: %s\n", opt_open_url);
             return 2;
@@ -282,7 +296,30 @@ int main (string[] args) {
     Skills.sync (skills_wanted (settings));
 
     string? first_prompt = null;
-    if (opt_url != null) {
+    if (opt_request != null) {
+        var kept = Request.take (opt_request);
+        if (kept == null) {
+            stderr.printf ("There is no request waiting there.\n");
+            return 2;
+        }
+        opt_url = kept;
+    }
+    if (opt_url != null && Request.is_ask (opt_url)) {
+        // Anything can send this link, so it never starts an agent that runs without asking, and the person decides
+        // after seeing all of it
+        var request = Request.from_url (opt_url);
+        if (request == null || opt_auto || opt_rest != null) {
+            stderr.printf ("Not a request this launcher accepts: %s\n", request == null ? opt_url : "--auto and extra arguments are not allowed with it");
+            return 2;
+        }
+        stderr.printf ("An app or a web page asks to start %s in:\n\n  %s\n\nwith this message:\n\n%s\n", agent.name, request.directory, request.prompt);
+        if (!Provision.ask ("Start it?", false, false)) return 1;
+        if (Environment.set_current_dir (request.directory) != 0) {
+            stderr.printf ("Could not open %s\n", request.directory);
+            return 1;
+        }
+        first_prompt = request.prompt;
+    } else if (opt_url != null) {
         // From the Cabinet app, which cannot start programs itself. It names a game's folder; the agent works only there,
         // and runs without asking only after a snapshot (unless the person turned that off).
         string? dir = Cabinet.folder_from_url (opt_url);
