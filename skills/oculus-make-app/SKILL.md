@@ -34,6 +34,11 @@ Do not run the app yourself while working: it would open on the person's screen.
 
 - **Style:** Granite widgets and style classes (`Granite.CssClass`), a `Gtk.HeaderBar`, no custom colours or CSS that
   fights the light and dark styles. The interface guidelines: <https://oculusdesktop.com/developers/hig.md>
+- **Flat windows:** for a window with no bar of its own (a page and its header as one surface, or a sidebar beside one),
+  use `Marble.FlatPage`, `Marble.FlatSidebar` or `Marble.FlatLayout`, so that themes can make it glass. Put the
+  `Gtk.HeaderBar` inside the page and set the window's `titlebar` to `new Gtk.Grid () { visible = false }`. In
+  `meson.build` add `dependency('marble-9')` and `dependency('libadwaita-1')`. Never add the `glass` or `glass-pane`
+  classes yourself.
 - **Wording:** plain, in the words of the person's task. Buttons say what they do.
 - **Keyboard:** everything reachable without a mouse; Ctrl+Q quits.
 - **Files:** use `Gtk.FileDialog`, which needs no permission in the manifest. Save settings and data under
