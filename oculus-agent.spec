@@ -22,7 +22,7 @@ BuildRequires:  pkgconfig(libsoup-3.0)
 BuildRequires:  pkgconfig(libsecret-1)
 # The question asked before an app's first task
 BuildRequires:  pkgconfig(gtk4)
-BuildRequires:  pkgconfig(granite-7)
+BuildRequires:  pkgconfig(granite-9)
 # The task service test
 BuildRequires:  /usr/bin/glib-compile-schemas
 BuildRequires:  bubblewrap

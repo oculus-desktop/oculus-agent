@@ -16,7 +16,7 @@ int main (string[] args) {
         dialog.add_button ("Don’t Allow", Gtk.ResponseType.REJECT);
         dialog.add_button ("Always Allow", Gtk.ResponseType.ACCEPT);
         var once = dialog.add_button ("Allow This Time", Gtk.ResponseType.OK);
-        once.add_css_class (Granite.STYLE_CLASS_SUGGESTED_ACTION);
+        once.add_css_class ("suggested-action");
         dialog.response.connect ((response) => {
             if (response == Gtk.ResponseType.OK) status = 0;
             else if (response == Gtk.ResponseType.ACCEPT) status = 10;
