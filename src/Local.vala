@@ -17,11 +17,9 @@ public class LocalSession : Object {
     public static LocalSession build (Agent agent, string base_url, string model) throws Error {
         var s = new LocalSession ();
         s.model = model;
-        string[] map = { "{base}", base_url, "{url}", base_url + "/v1", "{key}", "local", "{model}", model };
-        string[] flags = {};
-        foreach (var a in agent.local.args) flags += fill (a, map);
-        s.args = flags;
-        foreach (var key in agent.local.env.get_keys ()) s.env.insert (key, fill (agent.local.env.lookup (key), map));
+        var map = substitutions (base_url, model);
+        s.args = arguments (agent, base_url, model);
+        s.env = environment (agent, base_url, model);
         if (agent.local.isolate_env != null) {
             var dir = Path.build_filename (Environment.get_user_state_dir (), "oculus-agent", "%s-local".printf (agent.id));
             DirUtils.create_with_parents (dir, 0700);
@@ -48,6 +46,24 @@ public class LocalSession : Object {
             s.env.insert (agent.local.config_env, s.config_path);
         }
         return s;
+    }
+
+    static string[] substitutions (string base_url, string model) {
+        return { "{base}", base_url, "{url}", base_url + "/v1", "{key}", "local", "{model}", model };
+    }
+
+    public static string[] arguments (Agent agent, string base_url, string model) {
+        var map = substitutions (base_url, model);
+        string[] flags = {};
+        foreach (var a in agent.local.args) flags += fill (a, map);
+        return flags;
+    }
+
+    public static HashTable<string, string> environment (Agent agent, string base_url, string model) {
+        var map = substitutions (base_url, model);
+        var env = new HashTable<string, string> (str_hash, str_equal);
+        foreach (var key in agent.local.env.get_keys ()) env.insert (key, fill (agent.local.env.lookup (key), map));
+        return env;
     }
 
     static string fill (string template, string[] map) {
@@ -97,6 +113,23 @@ public class Models : Object {
         var parser = new Json.Parser ();
         parser.load_from_data (text);
         return parser.get_root ().get_object ();
+    }
+
+    // The installed models an agent can use: the ones that can call tools, as the catalog names them
+    public static ModelOption[] installed_for_agents () throws Error {
+        var installed = new GenericSet<string> (str_hash, str_equal);
+        parse (get_text ("/v1/models")).get_array_member ("data").foreach_element ((a, i, n) => {
+            installed.add (n.get_object ().get_string_member ("id"));
+        });
+        ModelOption[] found = {};
+        parse (get_text ("/oculus/v1/catalog")).get_array_member ("models").foreach_element ((a, i, n) => {
+            var m = n.get_object ();
+            var id = m.get_string_member ("id");
+            var kind = m.get_string_member ("kind");
+            if ((kind != "coding" && kind != "chat") || !m.get_boolean_member ("tools") || !(id in installed)) return;
+            found += new ModelOption (id, m.has_member ("name") ? m.get_string_member ("name") : id);
+        });
+        return found;
     }
 
     // The model an agent should use: the one the person chose in settings if it is installed, otherwise an installed

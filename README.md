@@ -28,14 +28,22 @@ ADR 0041. Written in Vala.
   agents that ask when they start (Gemini CLI, OpenCode, Qwen Code) it says what to choose. `--login --device` uses the
   device-code form where an agent has one, for a computer without a browser. Only agents in the list can be installed.
   With AI turned off, nothing is offered. Nothing is installed without asking.
-- **Local models** (`--local`, or the setting `use-local-models`; `--cloud` overrides the setting) set the agent up for
+- **Models.** Each agent runs with its own choice of model, one of its vendor's, or a model on this computer. The choice
+  is kept per agent in the setting `models` (`""`, `cloud:<id>`, `local:<id>`, or `local:` for an automatic pick); AI
+  Settings and the agents panel change it, `--model` overrides it for one run, and `--models` prints as JSON what can be
+  chosen. An agent with no entry follows the older `use-local-models` and `local-model` keys. A vendor's list is asked
+  of the agent itself (no model is run): Claude Code's initialize reply (moving aliases such as `opus`, and pinned
+  earlier versions), Codex's app-server, `agy models`, `opencode models`, `gemini models list`, and the Agent Client
+  Protocol for Copilot, Qwen Code and Goose. Lists are kept for a day in `$XDG_CACHE_HOME/oculus-agent/models.json`.
+  Copilot's list has only been tried against sample replies.
+- **Local models** (a `local:` choice, or `--local`; `--cloud` overrides a local choice) set the agent up for
   that run only: environment variables, flags, or a temporary config file named by a variable. The agent's own config,
   models and sign-in are not changed, so it uses its own models whenever this is not asked for. Claude Code is pointed
   at `/v1/messages` and Codex at `/v1/responses` (llama-server serves both). Claude Code keeps a stored sign-in that
   wins over any setting and would be sent to the local address, so for local runs it gets a separate config folder
   (`$XDG_STATE_HOME/oculus-agent/claude-local`) with no sign-in, linked to the person's `CLAUDE.md`, commands, agents and
   skills. Antigravity and Gemini CLI only talk to Google's models and refuse `--local`. The model is the person's
-  choice (`local-model`) or an installed one made for coding that can call tools; if there is none the agent is not
+  choice or an installed one made for coding that can call tools; if there is none the agent is not
   started, never quietly sent to a cloud model. Claude Code and Codex were run against a stand-in model socket with
   their real sign-ins; Copilot, OpenCode, Qwen Code and Goose are set up from their documentation and say "not tested".
 - **`--auto`** runs the agent without asking for approval (`--dangerously-skip-permissions` for Claude Code,
@@ -90,13 +98,17 @@ Exit status: 0 answered, 3 not possible here, 4 tried and failed. `OCULUS_AGENT_
 ## Tasks from apps
 
 A sandboxed app can give an agent a task in the background over the session bus, at `com.oculusdesktop.AgentTasks`
-(`/com/oculusdesktop/AgentTasks`): `ListAgents`, `Run (title, prompt, folder, options)`, `Status`, `Result`, `Cancel`,
-`Remove` and the `Changed` signal. The folder is passed as a file descriptor. Options are `agent` (an ID) and `commands`
-(may run programs). The person is asked before an app's first task: this time, always, or not at all.
+(`/com/oculusdesktop/AgentTasks`): `ListAgents`, `ListModels (agent)`, `Run (title, prompt, folder, options)`, `Status`,
+`Result`, `Cancel`, `Remove` and the `Changed` signal. The folder is passed as a file descriptor. Options are `agent`
+(an ID), `commands` (may run programs) and `model` (an ID from `ListModels`; else the one chosen for the agent). The person is asked before an app's first task: this time, always, or not at all.
 
 The agent works in a sandbox on a writable layer over the folder, which itself is never changed, and leaves result
 files in `/out`. With commands it has the internet, but not this computer or the local network. Its sign-in is inside
 the sandbox, so code it runs could read it. Claude Code, Codex and Antigravity have a `task` entry in `agents.json`.
+
+A task with a local model (Claude Code and Codex) gets no sign-in and no vendor hosts. It reaches the model service
+through `LocalGate`, which lets only the inference routes through, forces the chosen model and takes one request per
+connection: the service's own socket would also reach the person's cloud providers.
 
 ## Skills
 

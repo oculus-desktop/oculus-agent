@@ -49,7 +49,8 @@ static string inside (string path) {
 }
 
 // The bubblewrap command. `job` holds what the sandbox is given and collects; `folder` is what the app handed over.
-public static string[] sandbox_argv (string binary, string self, string job, string folder, bool commands, Tools tools) throws Error {
+public static string[] sandbox_argv (string binary, string self, string job, string folder, bool commands, Tools tools,
+                              bool local_models = false) throws Error {
     const string HOME = "/home/agent";
     string[] b = { "bwrap" };
     if (commands) {
@@ -86,6 +87,11 @@ public static string[] sandbox_argv (string binary, string self, string job, str
         b += "--ro-bind";
         b += Path.build_filename (job, "proxy");
         b += "/proxy";
+    }
+    if (local_models) {
+        b += "--ro-bind";
+        b += Path.build_filename (job, "local");
+        b += "/local";
     }
     foreach (unowned var p in new string[] { "/etc/ssl", "/etc/pki", "/etc/crypto-policies", "/etc/alternatives", "/etc/ld.so.cache", "/etc/hosts", "/etc/localtime", "/etc/machine-id" }) {
         b += "--ro-bind-try";

@@ -16,9 +16,14 @@
       <summary>Give coding agents the Oculus skills</summary>
       <description>Instructions about this system, linked into each agent's skills folder. A skill of your own with the same name is used instead.</description>
     </key>
+    <key name="models" type="a{ss}">
+      <default>{}</default>
+      <summary>The model each agent runs with</summary>
+      <description>By agent ID: empty for the agent's own choice, "cloud:ID" for one of its vendor's models, "local:ID" for a model on this computer, or "local:" for the model on this computer that suits agents best. An agent with no entry follows use-local-models.</description>
+    </key>
     <key name="use-local-models" type="b">
       <default>false</default>
-      <summary>Point agents at the models on this computer</summary>
+      <summary>Point agents with no entry in "models" at this computer</summary>
       <description>For the session, the agent is pointed at a private bridge to the local model service, through environment variables and flags that touch none of its own settings. Agents that cannot use other models keep their own.</description>
     </key>
     <key name="local-model" type="s">

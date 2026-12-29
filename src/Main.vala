@@ -24,6 +24,8 @@ static bool opt_sync_skills = false;
 static string? opt_url = null;
 static string? opt_request = null;
 static bool opt_tasks_service = false;
+static bool opt_models = false;
+static string? opt_model = null;
 static string? opt_open_url = null;
 [CCode (array_length = false, array_null_terminated = true)]
 static string[]? opt_rest = null;
@@ -54,6 +56,8 @@ const OptionEntry[] OPTIONS = {
     { "path", 0, 0, OptionArg.NONE, ref opt_path, "Print where the agent's program is, or exit 1", null },
     { "yes", 0, 0, OptionArg.NONE, ref opt_yes, "Answer yes to the install and sign-in questions", null },
     { "cloud", 0, 0, OptionArg.NONE, ref opt_cloud, "Use the agent's own models even when the setting points agents at this computer", null },
+    { "models", 0, 0, OptionArg.NONE, ref opt_models, "Print as JSON the models that can be chosen for the agent, and the one chosen", null },
+    { "model", 'm', 0, OptionArg.STRING, ref opt_model, "Run with this model, this once: \"cloud:ID\", \"local:ID\" or \"local:\" (see --models)", "MODEL" },
     { "", 0, 0, OptionArg.STRING_ARRAY, ref opt_rest, null, "[-- AGENT ARGUMENTS]" },
     { null }
 };
@@ -141,6 +145,20 @@ void print_agents (bool with_usage) {
         var gen = new Json.Generator () { root = list.get_root () };
         print ("%s\n", gen.to_data (null));
     }
+}
+
+void print_models (Agent agent, GLib.Settings? settings) {
+    var loop = new MainLoop ();
+    ModelOption[] cloud = {};
+    ModelCatalog.cloud.begin (agent, (obj, res) => {
+        cloud = ModelCatalog.cloud.end (res);
+        loop.quit ();
+    });
+    loop.run ();
+    string? automatic;
+    var local = ModelCatalog.local (agent, out automatic);
+    var description = ModelCatalog.describe (agent, Choice.saved (settings, agent), cloud, local, automatic);
+    print ("%s\n", Json.to_string (description, false));
 }
 
 int main (string[] args) {
@@ -281,6 +299,10 @@ int main (string[] args) {
         stderr.printf ("Unknown agent '%s'. See oculus-agent --list.\n", id);
         return 2;
     }
+    if (opt_models) {
+        print_models (agent, settings);
+        return 0;
+    }
     if (opt_status) {
         print ("%s\n", Provision.state (agent).to_string ());
         return 0;
@@ -382,13 +404,29 @@ int main (string[] args) {
         if (opt_auto) launcher.setenv (key, agent.auto_env.lookup (key), true);
     }
 
-    // The models on this computer are used only when asked for (--local, or the setting). Otherwise nothing about the
-    // agent changes, and it uses its own models and sign-in as it always has.
+    // The model is the one chosen for this agent unless this run says otherwise. With no choice, nothing about the agent
+    // changes, and it uses its own models and sign-in as it always has.
+    var saved = Choice.saved (settings, agent);
+    var choice = saved;
     bool asked_local = opt_local;
-    bool by_setting = !opt_local && !opt_cloud && settings != null && settings.get_boolean ("use-local-models");
+    if (opt_model != null) {
+        choice = Choice.parse (opt_model);
+        if (choice == null) {
+            stderr.printf ("Not a model: %s. See oculus-agent --models.\n", opt_model);
+            return 2;
+        }
+        asked_local = choice.kind == Choice.Kind.LOCAL;
+    } else if (opt_local) {
+        var id_of_local = saved.kind == Choice.Kind.LOCAL ? saved.id : settings != null ? settings.get_string ("local-model") : "";
+        choice = new Choice (Choice.Kind.LOCAL, id_of_local);
+    } else if (opt_cloud && saved.kind == Choice.Kind.LOCAL) {
+        choice = new Choice ();
+    }
+
     Bridge? bridge = null;
     LocalSession? local = null;
-    if (asked_local || by_setting) {
+    string[] model_args = {};
+    if (choice.kind == Choice.Kind.LOCAL) {
         if (!agent.local.supported) {
             // Said plainly, and the agent runs with its own models only when the person did not ask for local on this run
             stderr.printf ("%s %s\n", agent.name, agent.local.note ?? "cannot use the models on this computer.");
@@ -397,27 +435,40 @@ int main (string[] args) {
         } else {
             try {
                 Models.wake ();
-                var model = Models.pick (settings != null ? settings.get_string ("local-model") : null);
+                var model = Models.pick (choice.id);
                 if (model == null) {
-                    stderr.printf ("No model that can use tools is installed, so %s was not started with the models on this computer.\n", agent.name);
+                    stderr.printf ("No model that can use tools is installed, or the chosen one is not, so %s was not started with the models on this computer.\n", agent.name);
                     stderr.printf ("Install one in AI Settings, or run with --cloud to use %s's own models.\n", agent.name);
                     return 1;
                 }
                 bridge = new Bridge (Models.socket_path ());
                 local = LocalSession.build (agent, "http://127.0.0.1:%u".printf (bridge.port), model);
                 foreach (var key in local.env.get_keys ()) launcher.setenv (key, local.env.lookup (key), true);
-                // After the binary, before everything else the person gave
-                var with_local = new GenericArray<string> ();
-                with_local.add (argv.get (0));
-                foreach (var a in local.args) with_local.add (a);
-                for (int i = 1; i < argv.length; i++) with_local.add (argv.get (i));
-                argv = with_local;
+                model_args = local.args;
                 stderr.printf ("%s uses %s on this computer.%s\n", agent.name, model, agent.local.verified ? "" : " (Not tested with this agent yet.)");
             } catch (Error e) {
                 stderr.printf ("Could not set up the models on this computer: %s\n", e.message);
                 return 1;
             }
         }
+    } else if (choice.kind == Choice.Kind.CLOUD) {
+        if (agent.models == null) {
+            stderr.printf ("%s's model cannot be chosen from here.\n", agent.name);
+            if (opt_model != null) return 2;
+        } else {
+            model_args = ModelCatalog.cloud_args (agent, choice.id);
+            foreach (var key in agent.models.env.get_keys ()) {
+                launcher.setenv (key, agent.models.env.lookup (key).replace ("{model}", choice.id), true);
+            }
+        }
+    }
+    if (model_args.length > 0) {
+        // After the binary, before everything else the person gave
+        var with_model = new GenericArray<string> ();
+        with_model.add (argv.get (0));
+        foreach (var a in model_args) with_model.add (a);
+        for (int i = 1; i < argv.length; i++) with_model.add (argv.get (i));
+        argv = with_model;
     }
 
     Subprocess child;

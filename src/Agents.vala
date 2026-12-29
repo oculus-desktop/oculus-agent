@@ -45,6 +45,18 @@ public class TaskSetup : Object {
     public string[] hosts = {};
 }
 
+// How an agent is told which model to use, and where the list of its vendor's models comes from (see ModelCatalog.vala)
+public class ModelSetup : Object {
+    // {model} is replaced by the model's id
+    public string[] args = {};
+    public HashTable<string, string> env = new HashTable<string, string> (str_hash, str_equal);
+    // claude, codex, agy, gemini, lines or acp
+    public string list;
+    public string[] argv = {};
+    // Offered when the list cannot be had
+    public string[] fallback = {};
+}
+
 // A coding agent the launcher knows about, read from agents.json.
 public class Agent : Object {
     public string id;
@@ -68,6 +80,8 @@ public class Agent : Object {
     public string[]? prompt_args = null;
 
     public LocalSetup local = new LocalSetup ();
+    // null when the agent's model cannot be chosen from here
+    public ModelSetup? models = null;
     // null when the agent cannot be run that way safely
     public AskSetup? ask = null;
     // null when the agent cannot work on a task in the background
@@ -155,6 +169,16 @@ public class Catalog : Object {
                     fill (agent.auto_env, auto, "env");
                 }
                 if (o.has_member ("prompt")) agent.prompt_args = strings (o, "prompt");
+                if (o.has_member ("models")) {
+                    var models = o.get_object_member ("models");
+                    agent.models = new ModelSetup () {
+                        list = models.get_string_member ("list"),
+                        args = strings (models, "args"),
+                        argv = strings (models, "argv"),
+                        fallback = strings (models, "fallback")
+                    };
+                    fill (agent.models.env, models, "env");
+                }
                 if (o.has_member ("ask")) {
                     var ask = o.get_object_member ("ask");
                     agent.ask = new AskSetup () {

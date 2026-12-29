@@ -95,3 +95,15 @@ tasks_test = executable(
 test('tasks', tasks_test, protocol: 'tap', timeout: 180,
      env: ['TASKS_TEST_AGENT=' + meson.project_build_root() / 'src' / 'oculus-agent',
            'TASKS_TEST_SOURCE=' + meson.project_source_root()])
+
+models_test = executable(
+    'models-test',
+    'tests/models-test.vala', 'src/Choice.vala', 'src/ModelCatalog.vala', 'src/LocalGate.vala', 'src/Local.vala',
+    'src/Bridge.vala', 'src/Session.vala', 'src/Agents.vala', 'src/Provision.vala', 'src/Spawn.vala',
+    'src/TaskParts.vala',
+    include_directories: include_directories('src'),
+    dependencies: deps,
+    build_by_default: false
+)
+test('models', models_test, protocol: 'tap', timeout: 60,
+     env: ['MODELS_TEST_CATALOG=' + meson.project_source_root() / 'data' / 'agents.json'])

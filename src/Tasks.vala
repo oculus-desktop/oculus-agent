@@ -15,6 +15,13 @@ const int MOST_TITLE = 200;
 // Kept for the app to fetch, this many at most for each
 const int MOST_KEPT = 20;
 
+public struct ModelInfo {
+    public string id;
+    public string name;
+    // "cloud", "older" (an earlier version) or "local"
+    public string group;
+}
+
 public struct AgentInfo {
     public string id;
     public string name;
@@ -37,6 +44,7 @@ class Task {
     public string prompt;
     public Agent agent;
     public bool commands;
+    public Choice choice;
     public int folder_fd = -1;
     public string folder;
     // asking, queued, running, done, failed, cancelled or denied
@@ -112,6 +120,31 @@ public class Service : Object {
         return found;
     }
 
+    // The models a task can be given for an agent, and the one the person chose for it
+    public async void list_models (string agent_id, BusName sender, out ModelInfo[] models, out string preferred) throws Error {
+        models = {};
+        preferred = "";
+        yield caller (sender);
+        require_ai ();
+        var agent = Agent.lookup (agent_id != "" ? agent_id : default_agent ());
+        if (agent == null || agent.task == null || agent.find () == null) return;
+        var cloud = yield ModelCatalog.cloud (agent);
+        string? automatic;
+        var local = ModelCatalog.local (agent, out automatic);
+        var choice = Choice.saved (open_settings (), agent);
+        var description = ModelCatalog.describe (agent, choice, cloud, local, automatic).get_object ();
+        preferred = description.get_string_member ("choice");
+        ModelInfo[] found = {};
+        description.get_array_member ("models").foreach_element ((a, i, node) => {
+            var m = node.get_object ();
+            if (m.get_boolean_member ("missing")) return;
+            found += ModelInfo () {
+                id = m.get_string_member ("id"), name = m.get_string_member ("name"), group = m.get_string_member ("group")
+            };
+        });
+        models = found;
+    }
+
     // The folder an open file descriptor stands for, as this service sees it
     static string folder_of (int fd, string app_id) throws Error {
         var path = host_path (FileUtils.read_link ("/proc/self/fd/%d".printf (fd)), fd, app_id);
@@ -120,7 +153,8 @@ public class Service : Object {
         return path;
     }
 
-    // Options: "agent" (s, else the default) and "commands" (b: may run programs and use the network)
+    // Options: "agent" (s, else the default), "commands" (b: may run programs and use the network) and "model" (s: an ID
+    // from ListModels, else the one chosen for the agent)
     public async string run (string title, string prompt, UnixInputStream folder, HashTable<string, Variant> options, BusName sender) throws Error {
         var app_id = yield caller (sender);
         require_ai ();
@@ -140,9 +174,31 @@ public class Service : Object {
             throw new TaskError.INVALID ("%s only works on a task with commands allowed".printf (agent.name));
         }
 
+        var model_option = options.lookup ("model");
+        var choice = Choice.saved (open_settings (), agent);
+        if (model_option != null && model_option.is_of_type (VariantType.STRING) && model_option.get_string () != "") {
+            choice = Choice.parse (model_option.get_string ());
+            if (choice == null) throw new TaskError.INVALID ("That is not a model");
+        }
+        // A choice the agent cannot use leaves it with its own models, as when it is started by hand
+        if (choice.kind == Choice.Kind.LOCAL && !agent.local.supported) choice = new Choice ();
+        if (choice.kind == Choice.Kind.CLOUD && agent.models == null) choice = new Choice ();
+        if (choice.kind == Choice.Kind.LOCAL) {
+            // Settled now, so that the person is told where the files will go
+            string? model = null;
+            try {
+                Models.wake ();
+                model = Models.pick (choice.id);
+            } catch (Error e) {
+                debug ("%s", e.message);
+            }
+            if (model == null) throw new TaskError.INVALID ("The model on this computer that was chosen is not installed");
+            choice = new Choice (Choice.Kind.LOCAL, model);
+        }
+
         var task = new Task () {
             id = Uuid.string_random (), app_id = app_id, app_name = name_of (app_id),
-            title = title.strip (), prompt = prompt, agent = agent, commands = commands
+            title = title.strip (), prompt = prompt, agent = agent, commands = commands, choice = choice
         };
         task.folder_fd = Posix.dup (folder.fd);
         task.folder = folder_of (task.folder_fd, task.app_id);
@@ -184,8 +240,11 @@ public class Service : Object {
         var program = Environment.get_variable ("OCULUS_AGENT_CONSENT") ?? "oculus-agent-consent";
         var status = -1;
         try {
-            var asking = new Subprocess (SubprocessFlags.NONE, program, task.app_name, task.agent.name, task.agent.task.vendor,
-                task.commands ? "commands" : "read");
+            string[] question = {
+                program, task.app_name, task.agent.name, task.agent.task.vendor, task.commands ? "commands" : "read"
+            };
+            if (task.choice.kind == Choice.Kind.LOCAL) question += "local";
+            var asking = new Subprocess.newv (question, SubprocessFlags.NONE);
             yield asking.wait_async ();
             if (asking.get_if_exited ()) status = asking.get_exit_status ();
         } catch (Error e) {
@@ -238,12 +297,17 @@ public class Service : Object {
         // The folder may have been removed while it waited
         task.folder = folder_of (task.folder_fd, task.app_id);
 
-        var sign_in = Ask.read_sign_in (agent);
-        if (Ask.expires_within (sign_in, TASK_SECONDS)) {
-            Ask.renew (agent, binary);
+        // A run on this computer needs no sign-in, so none goes into its sandbox
+        var is_local = task.choice.kind == Choice.Kind.LOCAL;
+        Ask.SignIn? sign_in = null;
+        if (!is_local) {
             sign_in = Ask.read_sign_in (agent);
-            if (Ask.expires_within (sign_in, 60)) {
-                throw new IOError.FAILED ("%s's sign-in has run out. Sign in again with: oculus-agent --login --agent %s".printf (agent.name, agent.id));
+            if (Ask.expires_within (sign_in, TASK_SECONDS)) {
+                Ask.renew (agent, binary);
+                sign_in = Ask.read_sign_in (agent);
+                if (Ask.expires_within (sign_in, 60)) {
+                    throw new IOError.FAILED ("%s's sign-in has run out. Sign in again with: oculus-agent --login --agent %s".printf (agent.name, agent.id));
+                }
             }
         }
 
@@ -251,24 +315,28 @@ public class Service : Object {
         var job = DirUtils.mkdtemp (Path.build_filename (parent, "oculus-agent-task-XXXXXX"));
         if (job == null) throw new IOError.FAILED ("Could not make a folder for the task");
         AskProxy? proxy = null;
+        LocalGate? gate = null;
         Session? session = null;
         uint timeout = 0;
         try {
-            foreach (unowned var name in new string[] { "upper", "work", "out", "proxy" }) {
+            foreach (unowned var name in new string[] { "upper", "work", "out", "proxy", "local" }) {
                 DirUtils.create (Path.build_filename (job, name), 0700);
             }
             FileUtils.set_contents (Path.build_filename (job, "passwd"),
                 "agent:x:%u:%u::/home/agent:/bin/sh\n".printf ((uint) Posix.getuid (), (uint) Posix.getgid ()));
 
             var self = FileUtils.read_link ("/proc/self/exe");
-            var argv = sandbox_argv (binary, self, job, task.folder, task.commands, Tools.load ());
+            var argv = sandbox_argv (binary, self, job, task.folder, task.commands, Tools.load (), is_local);
             if (task.commands) {
                 FileUtils.set_contents (Path.build_filename (job, "resolv.conf"), "nameserver %s\n".printf (DNS));
                 var rules = Path.build_filename (job, "net.nft");
                 FileUtils.set_contents (rules, firewall (local_prefixes (yield routes ())));
                 argv = networked (rules, argv);
-            } else {
+            } else if (!is_local) {
                 proxy = new AskProxy (Path.build_filename (job, "proxy", "proxy.sock"), agent.task.hosts);
+            }
+            if (is_local) {
+                gate = new LocalGate (Path.build_filename (job, "local", "models.sock"), Models.socket_path (), task.choice.id);
             }
             argv = limited (supervised_by_group (argv));
 
@@ -276,12 +344,25 @@ public class Service : Object {
             var order = new Json.Object ();
             var run = new Json.Array ();
             run.add_string_element (binary);
+            // {base} is filled in inside the sandbox, where the bridge's port is known
+            var model_args = is_local ? LocalSession.arguments (agent, "{base}", task.choice.id)
+                : task.choice.kind == Choice.Kind.CLOUD ? ModelCatalog.cloud_args (agent, task.choice.id) : new string[0];
+            foreach (var a in model_args) run.add_string_element (a);
             foreach (var a in task.commands ? agent.task.args : agent.task.no_commands_args) run.add_string_element (a);
+            if (is_local) {
+                order.set_string_member ("local", "/local/models.sock");
+                var env = new Json.Object ();
+                var variables = LocalSession.environment (agent, "{base}", task.choice.id);
+                foreach (unowned var key in variables.get_keys ()) env.set_string_member (key, variables.lookup (key));
+                order.set_object_member ("env", env);
+            }
             order.set_array_member ("argv", run);
             order.set_string_member ("input", Ask.agent_input (agent.task.input, "", task.prompt));
             order.set_int_member ("seconds", TASK_SECONDS);
             if (task.commands) order.set_boolean_member ("direct", true);
-            if (sign_in.file != null) {
+            if (sign_in == null) {
+                // Nothing to hand over
+            } else if (sign_in.file != null) {
                 order.set_string_member ("file", sign_in.file);
                 order.set_string_member ("content", sign_in.content);
             } else {
@@ -312,13 +393,14 @@ public class Service : Object {
             var ok = task.child.get_exit_status () == 0;
             var answer = ok ? Ask.agent_answer (agent.task.input, output ?? "") : null;
             if (answer == null) throw new IOError.FAILED ("%s did not finish the task.".printf (agent.name));
-            var secrets = secrets_in (sign_in.content);
+            var secrets = sign_in != null ? secrets_in (sign_in.content) : new string[0];
             task.answer = redact (answer, secrets);
             task.files = collect (Path.build_filename (job, "out"), secrets);
         } finally {
             if (timeout != 0) Source.remove (timeout);
             if (session != null) session.end ();
             if (proxy != null) proxy.stop ();
+            if (gate != null) gate.stop ();
             remove_tree (job);
         }
     }

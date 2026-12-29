@@ -10,6 +10,12 @@ const string NAME = "com.oculusdesktop.AgentTasks";
 const string OBJECT = "/com/oculusdesktop/AgentTasks";
 
 const string AGENT = """#!/bin/bash
+# Asked which models there are
+case "$*" in *--input-format*)
+    read request
+    echo '{"type":"control_response","response":{"response":{"models":[{"value":"opus","resolvedModel":"claude-opus-9","displayName":"Opus 9"}]}}}'
+    exit 0 ;;
+esac
 prompt=$(cat)
 case "$prompt" in *sleep*) sleep 60 ;; esac
 echo changed > /work/file
@@ -17,6 +23,9 @@ echo changed > /work/file
 [ -e /home/agent/private.txt ] || ls /var/home/*/private.txt 2>/dev/null
 id -u > /out/uid
 cat $HOME/.claude/.credentials.json > /out/signin.json
+echo "$@" > /out/args
+env | grep -E '^ANTHROPIC_' > /out/env
+[ -n "$ANTHROPIC_BASE_URL" ] && curl -s --max-time 10 -d '{"model":"anthropic:other"}' $ANTHROPIC_BASE_URL/v1/messages > /out/gate
 echo "$prompt" > /out/review.json
 ln -s /etc/passwd /out/link
 echo "read $(cat /work/other)"
@@ -64,7 +73,36 @@ Variant call (string method, Variant? args, string reply, UnixFDList? fds = null
         DBusCallFlags.NONE, 20000, fds);
 }
 
-string run (string prompt, bool commands, string title = "A task", string? where = null) throws Error {
+// The model service's place: one installed model, and a note of what reaches it
+void serve_models (SocketListener listener) {
+    try {
+        while (true) {
+            var client = listener.accept ();
+            var buffer = new uint8[65536];
+            var request = new StringBuilder ();
+            var input = client.input_stream;
+            while (true) {
+                var n = input.read (buffer);
+                if (n <= 0) break;
+                request.append_len ((string) buffer, n);
+                if ("\r\n\r\n" in request.str && (request.str.has_prefix ("GET ") || request.str.has_suffix ("}"))) break;
+            }
+            var body = "{\"data\":[{\"id\":\"fake-local\"}]}";
+            if ("/oculus/v1/catalog" in request.str) {
+                body = "{\"models\":[{\"id\":\"fake-local\",\"name\":\"Fake Local\",\"kind\":\"coding\",\"tools\":true}]}";
+            } else if (request.str.has_prefix ("POST ")) {
+                put (at ("reached"), request.str);
+                body = "served";
+            }
+            client.output_stream.write_all ("HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s".printf (body.length, body).data, null);
+            client.close ();
+        }
+    } catch (Error e) {
+        debug ("%s", e.message);
+    }
+}
+
+string run (string prompt, bool commands, string title = "A task", string? where = null, string model = "") throws Error {
     var fds = new UnixFDList ();
     var fd = Posix.open (where ?? folder, Posix.O_RDONLY);
     var index = fds.append (fd);
@@ -72,6 +110,7 @@ string run (string prompt, bool commands, string title = "A task", string? where
     var options = new VariantBuilder (new VariantType ("a{sv}"));
     options.add ("{sv}", "agent", new Variant.string ("claude"));
     options.add ("{sv}", "commands", new Variant.boolean (commands));
+    if (model != "") options.add ("{sv}", "model", new Variant.string (model));
     var reply = call ("Run", new Variant ("(ssha{sv})", title, prompt, index, options), "(s)", fds);
     string id;
     reply.get ("(s)", out id);
@@ -179,7 +218,7 @@ void test_results () {
             var seen = new HashTable<string, string> (str_hash, str_equal);
             for (size_t i = 0; i < files.n_children (); i++) {
                 var data = files.get_child_value (i).get_child_value (1).get_data_as_bytes ();
-                var text = ((string) data.get_data ()).substring (0, (long) data.get_size ());
+                var text = data.get_size () > 0 ? ((string) data.get_data ()).substring (0, (long) data.get_size ()) : "";
                 assert_false ("ACCESS-SECRET-0123456789" in text);
                 assert_false ("REFRESH-SECRET" in text);
                 seen.insert (files.get_child_value (i).get_child_value (0).get_string (), text.strip ());
@@ -194,6 +233,64 @@ void test_results () {
         assert_null (Dir.open (at ("jobs")).read_name ());
     } catch (Error e) {
         error (e.message);
+    }
+}
+
+HashTable<string, string> files_of (string id) throws Error {
+    var files = call ("Result", new Variant ("(s)", id), "(sa(say))").get_child_value (1);
+    var seen = new HashTable<string, string> (str_hash, str_equal);
+    for (size_t i = 0; i < files.n_children (); i++) {
+        var data = files.get_child_value (i).get_child_value (1).get_data_as_bytes ();
+        var text = data.get_size () > 0 ? ((string) data.get_data ()).substring (0, (long) data.get_size ()) : "";
+        seen.insert (files.get_child_value (i).get_child_value (0).get_string (), text.strip ());
+    }
+    return seen;
+}
+
+void test_models () {
+    forget ("0");
+    settle ();
+    try {
+        var reply = call ("ListModels", new Variant ("(s)", "claude"), "(a(sss)s)");
+        var models = reply.get_child_value (0);
+        var all = new StringBuilder ();
+        for (size_t i = 0; i < models.n_children (); i++) {
+            string id, name, group;
+            models.get_child_value (i).get ("(sss)", out id, out name, out group);
+            all.append_printf ("%s=%s ", id, group);
+        }
+        assert_true ("local:fake-local=local" in all.str);
+        assert_true ("cloud:opus=cloud" in all.str);
+
+        foreach (var commands in new bool[] { false, true }) {
+            FileUtils.unlink (at ("reached"));
+            var id = run ("the prompt", commands, "A task", null, "local:");
+            assert_cmpstr (finish (id), CompareOperator.EQ, "done");
+            var seen = files_of (id);
+            // The agent is pointed at this computer, and its vendor sign-in stays outside
+            assert_true ("ANTHROPIC_MODEL=fake-local" in seen.lookup ("env"));
+            assert_cmpstr (seen.lookup ("signin.json"), CompareOperator.EQ, "");
+            assert_cmpstr (seen.lookup ("gate"), CompareOperator.EQ, "served");
+            assert_true ("\"model\":\"fake-local\"" in contents (at ("reached")));
+        }
+        assert_true ("Claude Code Anthropic commands local" in contents (at ("asked")));
+
+        var id = run ("the prompt", false, "A task", null, "cloud:opus");
+        assert_cmpstr (finish (id), CompareOperator.EQ, "done");
+        assert_true (files_of (id).lookup ("args").has_prefix ("--model opus -p"));
+    } catch (Error e) {
+        error (e.message);
+    }
+    refused_model ("opus");
+    refused_model ("local:not-installed");
+}
+
+void refused_model (string model) {
+    try {
+        run ("prompt", false, "A task", null, model);
+        assert_not_reached ();
+    } catch (Error e) {
+        assert_true ("com.oculusdesktop.AgentTasks.Error" in e.message);
     }
 }
 
@@ -333,6 +430,7 @@ int main (string[] args) {
         var launcher = new SubprocessLauncher (SubprocessFlags.NONE);
         string[,] env = {
             { "HOME", at ("home") }, { "XDG_RUNTIME_DIR", at ("run") }, { "XDG_CONFIG_HOME", at ("config") },
+            { "XDG_CACHE_HOME", at ("cache") },
             { "GSETTINGS_BACKEND", "keyfile" }, { "GSETTINGS_SCHEMA_DIR", at ("schemas") },
             { "OCULUS_AI_POLICY_DIR", at ("policy") }, { "OCULUS_AGENT_CATALOG", source + "/data/agents.json" },
             { "OCULUS_AGENT_TASK_TOOLS", source + "/data/task-tools.json" }, { "OCULUS_AGENT_TASK_TMP", at ("jobs") },
@@ -341,6 +439,11 @@ int main (string[] args) {
             { "OCULUS_AGENT_TASKS_CALLER", "org.example.App" }, { "TASKS_TEST_PRIVATE", at ("home/private.txt") }
         };
         for (int i = 0; i < env.length[0]; i++) launcher.setenv (env[i, 0], env[i, 1], true);
+        DirUtils.create (at ("run/oculus-models"), 0700);
+        var listener = new SocketListener ();
+        SocketAddress used;
+        listener.add_address (new UnixSocketAddress (at ("run/oculus-models/api.sock")), SocketType.STREAM, SocketProtocol.DEFAULT, null, out used);
+        new Thread<void> ("models", () => serve_models (listener));
         service = launcher.spawn (binary, "--tasks-service");
 
         connection = Bus.get_sync (BusType.SESSION);
@@ -358,6 +461,7 @@ int main (string[] args) {
     Test.add_func ("/tasks/denied", test_denied);
     Test.add_func ("/tasks/once", test_once);
     Test.add_func ("/tasks/results", test_results);
+    Test.add_func ("/tasks/models", test_models);
     Test.add_func ("/tasks/always", test_always);
     Test.add_func ("/tasks/cancel", test_cancel);
     Test.add_func ("/tasks/refused", test_refused);

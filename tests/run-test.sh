@@ -10,6 +10,7 @@ fi
 work=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf $work' EXIT
 export XDG_RUNTIME_DIR=$work/run; mkdir -p $XDG_RUNTIME_DIR/oculus-models; chmod 700 $XDG_RUNTIME_DIR
 export GSETTINGS_BACKEND=memory
+export XDG_CACHE_HOME=$work/cache
 fail() { echo "FAIL: $1"; exit 1; }
 
 # Fake Strata: records the comment it is asked to snapshot with
@@ -201,6 +202,23 @@ echo "$out" | grep -q "ENV:OPENAI_BASE_URL=http://127.0.0.1:[0-9]*/v1" || fail "
 # --local with --auto: the local flags come first, then the run-without-asking ones
 out=$($bin --agent codex --local --auto --no-snapshot 2>&1) || fail "codex local auto failed: $out"
 echo "$out" | grep -Eq 'ARGS:-c .* --sandbox workspace-write --ask-for-approval never' || fail "flag order wrong: $out"
+# --model picks one of the agent's own models for that run, ahead of everything else on its command line
+out=$($bin --model cloud:opus -- hello 2>&1) || fail "cloud model run failed: $out"
+echo "$out" | grep -q "ARGS:--model opus hello" || fail "model flag missing: $out"
+out=$($bin --agent codex --model cloud:gpt-x 2>&1) || fail "codex model run failed: $out"
+echo "$out" | grep -q "ARGS:-m gpt-x" || fail "codex model flag missing: $out"
+out=$($bin --model local:fake 2>&1) || fail "local model run failed: $out"
+echo "$out" | grep -q "ENV:ANTHROPIC_MODEL=fake" || fail "local model not used: $out"
+out=$($bin --model local:absent 2>&1) && fail "a model that is not installed started: $out"
+out=$($bin --model 'cloud:--yolo' 2>&1) && fail "a model that is an option was accepted: $out"
+# --models says what can be chosen: the aliases when Claude Code gives no list, and this computer's models
+out=$($bin --models 2>&1) || fail "--models failed: $out"
+python3 - "$out" <<'PY' || fail "wrong models: $out"
+import json, sys
+a = json.loads(sys.argv[1])
+ids = [m["id"] for m in a["models"]]
+assert a["choice"] == "" and "cloud:opus" in ids and "local:fake" in ids, a
+PY
 # An agent that is tied to its vendor's models refuses --local, and with the setting alone would just run its own
 out=$($bin --agent agy --local 2>&1) && fail "agy accepted --local: $out"
 echo "$out" | grep -q "only talks to Google" || fail "no reason given: $out"
@@ -208,6 +226,12 @@ echo "$out" | grep -q "ARGS:" && fail "agy ran with --local"
 # A config file written for one run, readable by the person only, gone afterwards
 out=$($bin --agent opencode --local 2>&1) || fail "opencode local run failed: $out"
 echo "$out" | grep -Eq 'CONFIG:.*"baseURL":"http://127.0.0.1:[0-9]+/v1".*"model":"oculus/fake"' || fail "opencode config wrong: $out"
+# OpenCode's background service would not see that config, so it gets one of its own
+echo "$out" | grep -q "ARGS:--standalone" || fail "opencode local run shares the service: $out"
+# Its screen has no --model, so a cloud model goes in the config too
+out=$($bin --agent opencode --model cloud:opencode/big 2>&1) || fail "opencode model run failed: $out"
+echo "$out" | grep -q "ARGS:--standalone$" || fail "opencode model args wrong: $out"
+echo "$out" | grep -qF 'ENV:OPENCODE_CONFIG_CONTENT={"model":"opencode/big"}' || fail "opencode model not set: $out"
 [ -z "$(ls $XDG_RUNTIME_DIR/oculus-agent | grep -- -local.json)" ] || fail "temporary config left behind: $(ls $XDG_RUNTIME_DIR/oculus-agent)"
 # No model that can use tools: refused, never quietly sent to a cloud model
 cat > $work/models-empty.py <<PY

@@ -3,6 +3,7 @@
     {
       "id": "claude",
       "name": "Claude Code",
+      "models": {"args": ["--model", "{model}"], "list": "claude", "fallback": ["fable", "opus", "sonnet", "haiku"]},
       "binary": "claude",
       "mise": "claude",
       "login": {
@@ -94,6 +95,7 @@
     {
       "id": "codex",
       "name": "Codex",
+      "models": {"args": ["-m", "{model}"], "list": "codex"},
       "binary": "codex",
       "mise": "codex",
       "login": {
@@ -206,6 +208,7 @@
     {
       "id": "agy",
       "name": "Antigravity",
+      "models": {"args": ["--model", "{model}"], "list": "agy", "argv": ["models"]},
       "binary": "agy",
       "mise": "agy",
       "login": {
@@ -282,6 +285,7 @@
     {
       "id": "gemini",
       "name": "Gemini CLI",
+      "models": {"args": ["-m", "{model}"], "list": "gemini", "argv": ["models", "list", "-o", "json"]},
       "binary": "gemini",
       "mise": "npm:@google/gemini-cli",
       "needs": [
@@ -307,6 +311,7 @@
     {
       "id": "copilot",
       "name": "GitHub Copilot",
+      "models": {"args": ["--model", "{model}"], "list": "acp", "argv": ["--acp"]},
       "binary": "copilot",
       "mise": "copilot",
       "login": {
@@ -341,6 +346,7 @@
     {
       "id": "opencode",
       "name": "OpenCode",
+      "models": {"args": ["--standalone"], "env": {"OPENCODE_CONFIG_CONTENT": "{\"model\":\"{model}\"}"}, "list": "lines", "argv": ["models"]},
       "binary": "opencode",
       "mise": "opencode",
       "login": {
@@ -353,6 +359,7 @@
       ],
       "local": {
         "verified": true,
+        "args": ["--standalone"],
         "config_env": "OPENCODE_CONFIG",
         "config": "{\"$schema\":\"https://opencode.ai/config.json\",\"provider\":{\"oculus\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Oculus\",\"options\":{\"baseURL\":\"{url}\"},\"models\":{\"{model}\":{\"name\":\"{model}\"}}}},\"model\":\"oculus/{model}\"}"
       },
@@ -365,6 +372,7 @@
     {
       "id": "qwen",
       "name": "Qwen Code",
+      "models": {"args": ["-m", "{model}"], "list": "acp", "argv": ["--acp"]},
       "binary": "qwen",
       "mise": "npm:@qwen-code/qwen-code",
       "needs": [
@@ -399,6 +407,7 @@
     {
       "id": "goose",
       "name": "Goose",
+      "models": {"env": {"GOOSE_MODEL": "{model}"}, "list": "acp", "argv": ["acp"]},
       "binary": "goose",
       "mise": "goose-agent",
       "login": {
